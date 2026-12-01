@@ -1,0 +1,23 @@
+.gradle/
+.kotlin/
+.idea/
+**/build/
+local.properties
+.tools/
+*.iml
+*.jks
+*.keystore
+.codex-remote-attachments/
+.signing/
+dist/
+
+# Windows folder decoration
+desktop.ini
+.folder.ico
+Thumbs.db
+
+# Local secrets
+.env
+.env.*
+*.pem
+*.p12

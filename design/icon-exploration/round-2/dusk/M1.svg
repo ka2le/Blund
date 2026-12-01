@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs><linearGradient id="bg" x2="0" y2="1"><stop stop-color="#2A2140"/><stop offset="1" stop-color="#17121F"/></linearGradient></defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  
+  <mask id="crescent" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+    <rect width="512" height="512" fill="white"/>
+    <circle cx="305" cy="207" r="127" fill="black"/>
+  </mask>
+  <circle cx="246" cy="254" r="151" fill="#F4C6A0" mask="url(#crescent)"/>
+      <path d="M231 183 Q220 177 220 191 V327 Q220 341 232 334 L350 266 Q363 258 350 250 Z" fill="#A59ACD" opacity=".32" data-play-overlay="true"/>
+</svg>

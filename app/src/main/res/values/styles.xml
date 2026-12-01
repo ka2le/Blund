@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Bedtime" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:colorAccent">#B8C5A5</item>
+    </style>
+</resources>

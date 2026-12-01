@@ -1,0 +1,136 @@
+{
+  "palettes": {
+    "Midnight": {
+      "top": "#141B3A",
+      "bottom": "#0B1027",
+      "moon": "#F1E4C8",
+      "play": "#8996D8",
+      "overlap": "#CFCAE1"
+    },
+    "Dusk": {
+      "top": "#2A2140",
+      "bottom": "#17121F",
+      "moon": "#F4C6A0",
+      "play": "#A59ACD",
+      "overlap": "#E7CBDC"
+    },
+    "Deep Sea": {
+      "top": "#11303A",
+      "bottom": "#08171D",
+      "moon": "#C7E8DF",
+      "play": "#5D9CA6",
+      "overlap": "#E5F2D8"
+    },
+    "Mist": {
+      "top": "#F3F2EE",
+      "bottom": "#E4E3DD",
+      "moon": "#1E2440",
+      "play": "#939CC4",
+      "overlap": "#59628C"
+    }
+  },
+  "families": [
+    {
+      "name": "Moon + play",
+      "source": "E2-moon-holds-play.svg",
+      "designs": [
+        {
+          "id": "M1",
+          "name": "Quiet overlay",
+          "note": "Large moon · translucent play",
+          "artwork": "\n  <mask id=\"crescent\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"512\" height=\"512\">\n    <rect width=\"512\" height=\"512\" fill=\"white\"/>\n    <circle cx=\"305\" cy=\"207\" r=\"127\" fill=\"black\"/>\n  </mask>\n  <circle cx=\"246\" cy=\"254\" r=\"151\" fill=\"@moon\" mask=\"url(#crescent)\"/>\n      <path d=\"M231 183 Q220 177 220 191 V327 Q220 341 232 334 L350 266 Q363 258 350 250 Z\" fill=\"@play\" opacity=\".32\" data-play-overlay=\"true\"/>"
+        },
+        {
+          "id": "M2",
+          "name": "Moonlit glass",
+          "note": "Broad crescent · oversized overlay",
+          "artwork": "\n  <mask id=\"crescent\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"512\" height=\"512\">\n    <rect width=\"512\" height=\"512\" fill=\"white\"/>\n    <circle cx=\"318\" cy=\"187\" r=\"124\" fill=\"black\"/>\n  </mask>\n  <circle cx=\"252\" cy=\"252\" r=\"151\" fill=\"@moon\" mask=\"url(#crescent)\"/>\n      <path d=\"M199 163 Q187 156 187 172 V352 Q187 368 201 360 L366 270 Q381 262 366 254 Z\" fill=\"@play\" opacity=\".24\" data-play-overlay=\"true\"/>"
+        },
+        {
+          "id": "M3",
+          "name": "Soft outline",
+          "note": "Large moon · faint play outline",
+          "artwork": "\n  <mask id=\"crescent\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"512\" height=\"512\">\n    <rect width=\"512\" height=\"512\" fill=\"white\"/>\n    <circle cx=\"310\" cy=\"202\" r=\"129\" fill=\"black\"/>\n  </mask>\n  <circle cx=\"249\" cy=\"254\" r=\"151\" fill=\"@moon\" mask=\"url(#crescent)\"/>\n      <path d=\"M224 191 Q218 187 218 197 V325 Q218 335 227 330 L341 266 Q350 260 341 254 Z\" fill=\"none\" stroke=\"@play\" stroke-width=\"11\" stroke-linejoin=\"round\" opacity=\".44\" data-play-overlay=\"true\"/>"
+        }
+      ]
+    },
+    {
+      "name": "Closed eye",
+      "source": "D1-closed-eye.svg",
+      "designs": [
+        {
+          "id": "R1",
+          "name": "Gentle lashes",
+          "note": "Continuous lid · three attached lashes",
+          "artwork": "\n      <path d=\"M118 212 C184 306 328 306 394 212\" fill=\"none\" stroke=\"@moon\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"21\"/>\n      <path d=\"M183 267 L168 299 M256 282.5 V319 M329 267 L344 299\" fill=\"none\" stroke=\"@moon\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"17\"/>"
+        },
+        {
+          "id": "R2",
+          "name": "Heavy eyelid",
+          "note": "Soft silhouette · short lashes",
+          "artwork": "\n      <path d=\"M119 203 C188 267 324 267 393 203 C349 311 163 311 119 203 Z\" fill=\"@moon\"/>\n      <path d=\"M177 269 L165 293 M256 284 V312 M335 269 L347 293\" fill=\"none\" stroke=\"@moon\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"15\"/>"
+        },
+        {
+          "id": "R3",
+          "name": "Almost asleep",
+          "note": "Shallow lid · two outer lashes",
+          "artwork": "\n      <path d=\"M116 227 C193 294 319 294 396 227\" fill=\"none\" stroke=\"@moon\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"23\"/>\n      <path d=\"M171 262 L155 290 M341 262 L357 290\" fill=\"none\" stroke=\"@moon\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"17\"/>"
+        }
+      ]
+    },
+    {
+      "name": "Setting moon",
+      "source": "A2-setting-moon.svg",
+      "designs": [
+        {
+          "id": "S1",
+          "name": "Still reflection",
+          "note": "Level horizon · centered reflections",
+          "artwork": "\n      <path d=\"M120 244 A136 136 0 0 1 392 244 Z\" fill=\"@moon\"/>\n      <path d=\"M128 277 H384\" fill=\"none\" stroke=\"@moon\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"17\"/>\n      <path d=\"M152 316 H360\" fill=\"none\" stroke=\"@moon\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"16\" opacity=\".78\"/>\n      <path d=\"M188 353 H324\" fill=\"none\" stroke=\"@moon\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"14\" opacity=\".56\"/>\n      <path d=\"M230 388 H282\" fill=\"none\" stroke=\"@moon\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"12\" opacity=\".36\"/>"
+        },
+        {
+          "id": "S2",
+          "name": "Aligned tide",
+          "note": "Parallel waves · shared curvature",
+          "artwork": "\n      <path d=\"M121 239 A135 135 0 0 1 391 239 C346 225 301 225 256 239 C211 253 166 253 121 239 Z\" fill=\"@moon\"/>\n      <path d=\"M126 279 C169.3 292.5 212.7 292.5 256 279 C299.3 265.5 342.7 265.5 386 279\" fill=\"none\" stroke=\"@moon\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"17\"/>\n      <path d=\"M151 318 C186 328.9 221 328.9 256 318 C291 307.1 326 307.1 361 318\" fill=\"none\" stroke=\"@moon\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"16\" opacity=\".76\"/>\n      <path d=\"M190 356 C212 362.9 234 362.9 256 356 C278 349.1 300 349.1 322 356\" fill=\"none\" stroke=\"@moon\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"14\" opacity=\".52\"/>"
+        },
+        {
+          "id": "S3",
+          "name": "Tidal disc",
+          "note": "One moon silhouette · quiet cut lines",
+          "artwork": "\n      <clipPath id=\"disc\"><circle cx=\"256\" cy=\"252\" r=\"143\"/></clipPath>\n      <g clip-path=\"url(#disc)\" fill=\"@moon\">\n        <path d=\"M105 100 H407 V248 C357 233 306 233 256 248 C206 263 155 263 105 248 Z\"/>\n        <path d=\"M105 271 C155 286 206 286 256 271 C306 256 357 256 407 271 V290 C357 275 306 275 256 290 C206 305 155 305 105 290 Z\" opacity=\".83\"/>\n        <path d=\"M105 313 C155 328 206 328 256 313 C306 298 357 298 407 313 V332 C357 317 306 317 256 332 C206 347 155 347 105 332 Z\" opacity=\".62\"/>\n        <path d=\"M105 355 C155 370 206 370 256 355 C306 340 357 340 407 355 V374 C357 359 306 359 256 374 C206 389 155 389 105 374 Z\" opacity=\".41\"/>\n      </g>"
+        }
+      ]
+    },
+    {
+      "name": "Play + moon",
+      "source": "E1-crescent-play.svg",
+      "designs": [
+        {
+          "id": "P1",
+          "name": "Deep moon cut",
+          "note": "Large play · generous crescent cutout",
+          "artwork": "\n      <mask id=\"cut\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"512\" height=\"512\">\n        <rect width=\"512\" height=\"512\" fill=\"white\"/>\n        <circle cx=\"254\" cy=\"260\" r=\"68\" fill=\"black\"/>\n        <circle cx=\"286\" cy=\"231\" r=\"60\" fill=\"white\"/>\n      </mask>\n      <path d=\"M184 124 Q170 116 170 134 V378 Q170 396 186 387 L396 266 Q412 256 396 246 Z\" fill=\"@moon\" mask=\"url(#cut)\"/>"
+        },
+        {
+          "id": "P2",
+          "name": "Moon crossing",
+          "note": "Crescent + play · third overlap color",
+          "artwork": "\n      <mask id=\"moonShape\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"512\" height=\"512\">\n        <rect width=\"512\" height=\"512\" fill=\"black\"/>\n        <circle cx=\"226\" cy=\"250\" r=\"136\" fill=\"white\"/>\n        <circle cx=\"277\" cy=\"212\" r=\"110\" fill=\"black\"/>\n      </mask>\n      <rect width=\"512\" height=\"512\" fill=\"@moon\" mask=\"url(#moonShape)\"/>\n      <path id=\"triangle\" d=\"M230 167 Q219 160 219 174 V356 Q219 370 232 363 L389 272 Q403 264 389 256 Z\" fill=\"@play\"/>\n      <clipPath id=\"triangleClip\"><path d=\"M230 167 Q219 160 219 174 V356 Q219 370 232 363 L389 272 Q403 264 389 256 Z\"/></clipPath>\n      <rect width=\"512\" height=\"512\" fill=\"@overlap\" mask=\"url(#moonShape)\" clip-path=\"url(#triangleClip)\"/>"
+        },
+        {
+          "id": "P3",
+          "name": "Shared light",
+          "note": "Wide overlap · distinct shared crescent",
+          "artwork": "\n      <path id=\"playShape\" d=\"M153 135 Q140 127 140 143 V371 Q140 389 155 380 L350 268 Q366 258 350 248 Z\" fill=\"@play\"/>\n      <mask id=\"moonShape\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"512\" height=\"512\">\n        <rect width=\"512\" height=\"512\" fill=\"black\"/>\n        <circle cx=\"291\" cy=\"251\" r=\"126\" fill=\"white\"/>\n        <circle cx=\"341\" cy=\"211\" r=\"104\" fill=\"black\"/>\n      </mask>\n      <rect width=\"512\" height=\"512\" fill=\"@moon\" mask=\"url(#moonShape)\"/>\n      <clipPath id=\"playClip\"><path d=\"M153 135 Q140 127 140 143 V371 Q140 389 155 380 L350 268 Q366 258 350 248 Z\"/></clipPath>\n      <rect width=\"512\" height=\"512\" fill=\"@overlap\" mask=\"url(#moonShape)\" clip-path=\"url(#playClip)\"/>"
+        }
+      ]
+    }
+  ],
+  "references": {
+    "E2-moon-holds-play.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\" width=\"512\" height=\"512\">\n  <defs>\n    <linearGradient id=\"bg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">\n      <stop offset=\"0\" stop-color=\"#141B3A\"/>\n      <stop offset=\"1\" stop-color=\"#0B1027\"/>\n    </linearGradient>\n  </defs>\n  <rect width=\"512\" height=\"512\" rx=\"116\" fill=\"url(#bg)\"/>\n\n  <mask id=\"cres\" maskUnits=\"userSpaceOnUse\"><rect width=\"512\" height=\"512\" fill=\"#fff\"/><circle cx=\"296\" cy=\"220\" r=\"104\" fill=\"#000\"/></mask>\n  <circle cx=\"246\" cy=\"262\" r=\"134\" fill=\"#F1E4C8\" mask=\"url(#cres)\"/>\n  <path d=\"M276 210 L338 246 L276 282 Z\" fill=\"#7F8BCB\" stroke=\"#7F8BCB\" stroke-width=\"18\" stroke-linejoin=\"round\"/>\n</svg>\n",
+    "D1-closed-eye.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\" width=\"512\" height=\"512\">\n  <defs>\n    <linearGradient id=\"bg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">\n      <stop offset=\"0\" stop-color=\"#141B3A\"/>\n      <stop offset=\"1\" stop-color=\"#0B1027\"/>\n    </linearGradient>\n  </defs>\n  <rect width=\"512\" height=\"512\" rx=\"116\" fill=\"url(#bg)\"/>\n\n  <path d=\"M140 236 Q256 340 372 236\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke=\"#F1E4C8\" stroke-width=\"16\"/>\n  <line x1=\"174.8\" y1=\"278.8\" x2=\"159.9\" y2=\"304.9\" stroke=\"#F1E4C8\" stroke-width=\"12\" stroke-linecap=\"round\"/>\n  <line x1=\"215\" y1=\"296.1\" x2=\"206.7\" y2=\"325\" stroke=\"#F1E4C8\" stroke-width=\"12\" stroke-linecap=\"round\"/>\n  <line x1=\"256\" y1=\"302\" x2=\"256\" y2=\"332\" stroke=\"#F1E4C8\" stroke-width=\"12\" stroke-linecap=\"round\"/>\n  <line x1=\"297\" y1=\"296.1\" x2=\"305.3\" y2=\"325\" stroke=\"#F1E4C8\" stroke-width=\"12\" stroke-linecap=\"round\"/>\n  <line x1=\"337.2\" y1=\"278.8\" x2=\"352.1\" y2=\"304.9\" stroke=\"#F1E4C8\" stroke-width=\"12\" stroke-linecap=\"round\"/>\n</svg>\n",
+    "A2-setting-moon.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\" width=\"512\" height=\"512\">\n  <defs>\n    <linearGradient id=\"bg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">\n      <stop offset=\"0\" stop-color=\"#2A2140\"/>\n      <stop offset=\"1\" stop-color=\"#17121F\"/>\n    </linearGradient>\n  </defs>\n  <rect width=\"512\" height=\"512\" rx=\"116\" fill=\"url(#bg)\"/>\n\n  <clipPath id=\"disc\"><circle cx=\"256\" cy=\"256\" r=\"124\"/></clipPath>\n  <g clip-path=\"url(#disc)\">\n    <rect x=\"120\" y=\"120\" width=\"272\" height=\"128\" fill=\"#F4C6A0\"/>\n    <path d=\"M100 268 C102.1 267.4 108.3 265.4 112.5 264.6 C116.6 263.7 120.8 263.1 125 263 C129.1 262.9 133.3 263.4 137.4 264.1 C141.6 264.9 145.8 266.2 149.9 267.4 C154.1 268.5 158.2 270 162.4 270.9 C166.6 271.9 170.7 272.7 174.9 272.9 C179 273.1 183.2 272.8 187.4 272.2 C191.5 271.6 195.7 270.3 199.8 269.2 C204 268.1 208.2 266.6 212.3 265.6 C216.5 264.6 220.6 263.6 224.8 263.2 C229 262.9 233.1 263 237.3 263.5 C241.4 264 245.6 265.1 249.8 266.2 C253.9 267.2 258.1 268.8 262.2 269.8 C266.4 270.9 270.6 272 274.7 272.5 C278.9 273 283 273.1 287.2 272.8 C291.4 272.4 295.5 271.4 299.7 270.4 C303.8 269.4 308 267.9 312.2 266.8 C316.3 265.7 320.5 264.4 324.6 263.8 C328.8 263.2 333 262.9 337.1 263.1 C341.3 263.3 345.4 264.1 349.6 265.1 C353.8 266 357.9 267.5 362.1 268.6 C366.2 269.8 370.4 271.1 374.6 271.9 C378.7 272.6 382.9 273.1 387 273 C391.2 272.9 395.4 272.3 399.5 271.4 C403.7 270.6 409.9 268.6 412 268\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke=\"#F4C6A0\" stroke-width=\"11.0\" opacity=\"1.00\"/>\n    <path d=\"M100 289.6 C102.1 289.4 108.3 288.3 112.5 288.4 C116.6 288.5 120.8 289.3 125 290.3 C129.1 291.2 133.3 292.8 137.4 294.1 C141.6 295.4 145.8 297 149.9 297.9 C154.1 298.8 158.2 299.5 162.4 299.6 C166.6 299.6 170.7 299.1 174.9 298.2 C179 297.4 183.2 295.9 187.4 294.6 C191.5 293.3 195.7 291.6 199.8 290.6 C204 289.6 208.2 288.7 212.3 288.5 C216.5 288.3 220.6 288.6 224.8 289.3 C229 290 233.1 291.5 237.3 292.7 C241.4 294 245.6 295.7 249.8 296.8 C253.9 297.9 258.1 299 262.2 299.4 C266.4 299.7 270.6 299.6 274.7 299 C278.9 298.4 283 297.2 287.2 296 C291.4 294.8 295.5 293 299.7 291.8 C303.8 290.7 308 289.4 312.2 288.9 C316.3 288.4 320.5 288.3 324.6 288.7 C328.8 289.1 333 290.3 337.1 291.4 C341.3 292.5 345.4 294.3 349.6 295.5 C353.8 296.7 357.9 298.1 362.1 298.8 C366.2 299.5 370.4 299.7 374.6 299.5 C378.7 299.2 382.9 298.2 387 297.2 C391.2 296.1 395.4 294.4 399.5 293.2 C403.7 291.9 409.9 290.2 412 289.6\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke=\"#F4C6A0\" stroke-width=\"9.4\" opacity=\"0.83\"/>\n    <path d=\"M100 314 C102.1 314.4 108.3 315.4 112.5 316.6 C116.6 317.7 120.8 319.6 125 321 C129.1 322.4 133.3 324.1 137.4 324.9 C141.6 325.8 145.8 326.3 149.9 326.2 C154.1 326 158.2 325.1 162.4 324.1 C166.6 323 170.7 321.2 174.9 319.7 C179 318.3 183.2 316.6 187.4 315.6 C191.5 314.6 195.7 313.8 199.8 313.8 C204 313.8 208.2 314.4 212.3 315.4 C216.5 316.3 220.6 318.1 224.8 319.5 C229 320.9 233.1 322.7 237.3 323.8 C241.4 325 245.6 325.9 249.8 326.1 C253.9 326.3 258.1 325.9 262.2 325.1 C266.4 324.3 270.6 322.7 274.7 321.3 C278.9 319.9 283 318 287.2 316.8 C291.4 315.6 295.5 314.4 299.7 314 C303.8 313.6 308 313.8 312.2 314.5 C316.3 315.2 320.5 316.6 324.6 318 C328.8 319.3 333 321.2 337.1 322.5 C341.3 323.8 345.4 325.2 349.6 325.7 C353.8 326.3 357.9 326.3 362.1 325.8 C366.2 325.3 370.4 324 374.6 322.8 C378.7 321.5 382.9 319.6 387 318.2 C391.2 316.9 395.4 315.3 399.5 314.6 C403.7 313.9 409.9 314.1 412 314\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke=\"#F4C6A0\" stroke-width=\"7.8\" opacity=\"0.66\"/>\n    <path d=\"M100 343.1 C102.1 343.9 108.3 346.6 112.5 348.1 C116.6 349.6 120.8 351.2 125 352 C129.1 352.7 133.3 353 137.4 352.6 C141.6 352.2 145.8 351 149.9 349.7 C154.1 348.3 158.2 346.3 162.4 344.7 C166.6 343.2 170.7 341.4 174.9 340.5 C179 339.6 183.2 339.1 187.4 339.3 C191.5 339.4 195.7 340.5 199.8 341.7 C204 342.9 208.2 344.9 212.3 346.4 C216.5 348 220.6 349.9 224.8 350.9 C229 352 233.1 352.8 237.3 352.8 C241.4 352.8 245.6 352 249.8 351 C253.9 349.9 258.1 348 262.2 346.4 C266.4 344.9 270.6 342.9 274.7 341.7 C278.9 340.5 283 339.5 287.2 339.3 C291.4 339.1 295.5 339.6 299.7 340.5 C303.8 341.4 308 343.2 312.2 344.7 C316.3 346.2 320.5 348.3 324.6 349.6 C328.8 350.9 333 352.2 337.1 352.6 C341.3 353 345.4 352.7 349.6 352 C353.8 351.2 357.9 349.6 362.1 348.1 C366.2 346.6 370.4 344.5 374.6 343.1 C378.7 341.7 382.9 340.3 387 339.7 C391.2 339.1 395.4 339.1 399.5 339.7 C403.7 340.2 409.9 342.5 412 343.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke=\"#F4C6A0\" stroke-width=\"6.2\" opacity=\"0.49\"/>\n    <path d=\"M100 375.3 C102.1 375.9 108.3 378.3 112.5 378.9 C116.6 379.5 120.8 379.5 125 378.8 C129.1 378.2 133.3 376.6 137.4 375 C141.6 373.5 145.8 371.2 149.9 369.6 C154.1 368 158.2 366.2 162.4 365.5 C166.6 364.7 170.7 364.4 174.9 364.9 C179 365.3 183.2 366.7 187.4 368.2 C191.5 369.6 195.7 371.9 199.8 373.5 C204 375.2 208.2 377.1 212.3 378.1 C216.5 379 220.6 379.6 224.8 379.3 C229 379.1 233.1 377.9 237.3 376.6 C241.4 375.3 245.6 373.1 249.8 371.4 C253.9 369.7 258.1 367.6 262.2 366.5 C266.4 365.4 270.6 364.6 274.7 364.6 C278.9 364.6 283 365.5 287.2 366.7 C291.4 367.9 295.5 370 299.7 371.7 C303.8 373.4 308 375.5 312.2 376.8 C316.3 378.1 320.5 379.2 324.6 379.4 C328.8 379.5 333 378.9 337.1 377.9 C341.3 376.9 345.4 374.9 349.6 373.3 C353.8 371.6 357.9 369.3 362.1 367.9 C366.2 366.5 370.4 365.2 374.6 364.8 C378.7 364.4 382.9 364.7 387 365.6 C391.2 366.4 395.4 368.2 399.5 369.8 C403.7 371.5 409.9 374.4 412 375.3\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke=\"#F4C6A0\" stroke-width=\"4.6\" opacity=\"0.32\"/>\n  </g>\n</svg>\n",
+    "E1-crescent-play.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\" width=\"512\" height=\"512\">\n  <defs>\n    <linearGradient id=\"bg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">\n      <stop offset=\"0\" stop-color=\"#2A2140\"/>\n      <stop offset=\"1\" stop-color=\"#17121F\"/>\n    </linearGradient>\n  </defs>\n  <rect width=\"512\" height=\"512\" rx=\"116\" fill=\"url(#bg)\"/>\n\n  <mask id=\"moon\" maskUnits=\"userSpaceOnUse\"><rect width=\"512\" height=\"512\" fill=\"#fff\"/>\n    <circle cx=\"240\" cy=\"256\" r=\"40\" fill=\"#000\"/><circle cx=\"258\" cy=\"242\" r=\"34\" fill=\"#fff\"/></mask>\n  <path d=\"M196 166 L356 256 L196 346 Z\" fill=\"#F4C6A0\" stroke=\"#F4C6A0\" stroke-width=\"40\" stroke-linejoin=\"round\" mask=\"url(#moon)\"/>\n</svg>\n"
+  }
+}

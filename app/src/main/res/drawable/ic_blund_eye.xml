@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="272" android:viewportHeight="272">
+    <!-- The app's G1 eyelid and five fanned lashes, centered for a player control. -->
+    <path android:fillColor="@android:color/transparent"
+        android:strokeColor="@android:color/white" android:strokeWidth="16"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M16,84 Q136,188 256,84" />
+    <path android:fillColor="@android:color/transparent"
+        android:strokeColor="@android:color/white" android:strokeWidth="11"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M49.8,123 L38.2,151.2 M93,141.8 L86.4,176.4 M136,148 L136,188 M179,141.8 L185.6,176.4 M222.2,123 L233.8,151.2" />
+</vector>

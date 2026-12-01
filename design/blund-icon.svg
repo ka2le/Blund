@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="512" height="512">
+  <defs><linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="54" y1="18" x2="54" y2="90">
+    <stop stop-color="#141B3A"/><stop offset="1" stop-color="#0B1027"/>
+  </linearGradient></defs>
+  <rect x="18" y="18" width="72" height="72" rx="16.3125" fill="url(#bg)"/>
+  <path d="M37.125,49.78125 C48.375,59.53125 59.625,59.53125 70.875,49.78125" fill="none" stroke="#F1E4C8" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M41.878125,55.265625 L40.246875,59.23125" fill="none" stroke="#F1E4C8" stroke-width="1.546875" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M47.953125,57.909375 L47.025,62.775" fill="none" stroke="#F1E4C8" stroke-width="1.546875" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M54,58.78125 L54,64.40625" fill="none" stroke="#F1E4C8" stroke-width="1.546875" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M60.046875,57.909375 L60.975,62.775" fill="none" stroke="#F1E4C8" stroke-width="1.546875" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M66.121875,55.265625 L67.753125,59.23125" fill="none" stroke="#F1E4C8" stroke-width="1.546875" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,141 @@
+<div id="drift-icon-directions" aria-label="Drift icon appearance">
+  <div class="viz-carousel viz-dotted-background" aria-label="Drift icon directions">
+    <section data-variant="Moon + play" aria-label="Moon and play variations">
+      <div class="drift-reference"></div>
+      <div class="drift-studies"></div>
+    </section>
+    <section data-variant="Closed eye" aria-label="Closed eye variations" hidden>
+      <div class="drift-reference"></div>
+      <div class="drift-studies"></div>
+    </section>
+    <section data-variant="Setting moon" aria-label="Setting moon variations" hidden>
+      <div class="drift-reference"></div>
+      <div class="drift-studies"></div>
+    </section>
+    <section data-variant="Play + moon" aria-label="Play and moon variations" hidden>
+      <div class="drift-reference"></div>
+      <div class="drift-studies"></div>
+    </section>
+  </div>
+  <div class="viz-row" style="margin-top:12px">
+    <span class="text-small text-muted" id="drift-current-palette" aria-live="polite">Midnight · Rounded</span>
+  </div>
+</div>
+<style>
+  #drift-icon-directions .drift-reference { display:flex; align-items:center; gap:10px; padding:18px 112px 18px 20px; min-height:68px; }
+  #drift-icon-directions .drift-reference img { width:48px; height:48px; }
+  #drift-icon-directions .drift-studies { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; padding:0 20px 30px; }
+  #drift-icon-directions figure { margin:0; min-width:0; display:flex; flex-direction:column; align-items:center; gap:12px; text-align:center; }
+  #drift-icon-directions .drift-main { width:100%; max-width:192px; aspect-ratio:1; }
+  #drift-icon-directions figcaption { display:flex; flex-direction:column; gap:5px; min-height:62px; }
+  #drift-icon-directions .drift-sizes { display:flex; gap:14px; align-items:end; min-height:80px; }
+  #drift-icon-directions .drift-sizes span { display:flex; flex-direction:column; align-items:center; gap:6px; }
+  #drift-icon-directions .drift-sizes img { flex:none; }
+  #drift-icon-directions .drift-caption-title { font-weight:500; }
+  @media(max-width:520px) {
+    #drift-icon-directions .drift-studies { grid-template-columns:1fr; gap:28px; }
+    #drift-icon-directions figure { display:grid; grid-template-columns:120px minmax(0,1fr); gap:12px; text-align:left; }
+    #drift-icon-directions .drift-main { width:120px; grid-row:1 / 3; }
+    #drift-icon-directions figcaption { min-height:0; }
+    #drift-icon-directions .drift-sizes { gap:12px; min-height:0; }
+    #drift-icon-directions .drift-studies .btn { grid-column:1 / 3; justify-self:center; }
+    #drift-icon-directions .drift-reference { padding-left:20px; }
+  }
+  @media(max-width:360px) {
+    #drift-icon-directions .drift-studies { padding-left:10px; padding-right:10px; }
+    #drift-icon-directions figure { grid-template-columns:104px minmax(0,1fr); }
+    #drift-icon-directions .drift-main { width:104px; }
+    #drift-icon-directions .drift-sizes { gap:8px; }
+  }
+</style>
+<script type="application/json" id="drift-icon-data">__DRIFT_ICON_DATA__</script>
+<script>
+(() => {
+  const root = document.getElementById('drift-icon-directions');
+  const data = JSON.parse(document.getElementById('drift-icon-data').textContent);
+  const state = { palette:'Midnight', shape:'Rounded', overlayStrength:100 };
+  const uri = svg => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  const sections = [...root.querySelectorAll('[data-variant]')];
+  function applySaved(saved) {
+    const appearance = saved?.modelContent?.appearance;
+    if (!appearance) return;
+    if (data.palettes[appearance.palette]) state.palette = appearance.palette;
+    if (['Rounded','Circle'].includes(appearance.shape)) state.shape = appearance.shape;
+    if (Number.isFinite(appearance.overlayStrength)) state.overlayStrength = Math.max(50,Math.min(200,appearance.overlayStrength));
+  }
+  function svgFor(design) {
+    const p = data.palettes[state.palette];
+    let artwork = design.artwork.replace(/@(moon|play|overlap)/g, (_,key) => p[key]);
+    artwork = artwork.replace(/opacity="([.\d]+)" data-play-overlay="true"/g, (_,value) => `opacity="${Math.min(1,Number(value)*state.overlayStrength/100)}"`);
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"><defs><linearGradient id="bg" x2="0" y2="1"><stop stop-color="${p.top}"/><stop offset="1" stop-color="${p.bottom}"/></linearGradient></defs><rect width="512" height="512" rx="${state.shape==='Circle'?256:116}" fill="url(#bg)"/>${artwork}</svg>`;
+  }
+  data.families.forEach((family,index) => {
+    const section = sections[index];
+    const reference = document.createElement('img');
+    reference.src = uri(data.references[family.source]);
+    reference.alt = `Original ${family.source.slice(0,2)}`;
+    const label = document.createElement('span');
+    label.className = 'text-small text-muted';
+    label.textContent = 'Original ' + family.source.slice(0,2);
+    section.querySelector('.drift-reference').append(reference,label);
+    for (const design of family.designs) {
+      const figure = document.createElement('figure');
+      figure.dataset.design = design.id;
+      const main = document.createElement('img');
+      main.className = 'drift-main';
+      main.alt = `${design.id}: ${design.name}. ${design.note}.`;
+      const caption = document.createElement('figcaption');
+      const title = document.createElement('span');
+      title.className = 'drift-caption-title';
+      title.textContent = `${design.id} · ${design.name}`;
+      const note = document.createElement('span');
+      note.className = 'text-small text-muted';
+      note.textContent = design.note;
+      caption.append(title,note);
+      const sizes = document.createElement('div');
+      sizes.className = 'drift-sizes';
+      sizes.setAttribute('aria-label','Previews at 48, 32, and 24 pixels');
+      for (const size of [48,32,24]) {
+        const item = document.createElement('span');
+        const img = document.createElement('img');
+        img.width = size; img.height = size; img.alt = '';
+        const text = document.createElement('span');
+        text.className = 'text-small text-muted'; text.textContent = size;
+        item.append(img,text); sizes.append(item);
+      }
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'btn btn-ghost';
+      button.textContent = 'Refine ' + design.id;
+      button.hidden = !window.openai?.sendFollowUpMessage;
+      button.addEventListener('click', async () => {
+        const prompt = `Continue refining Drift icon ${design.id} (${design.name}) in the ${state.palette} palette, with the ${state.shape.toLowerCase()} preview mask and overlay strength ${state.overlayStrength}% of the default. Use the round-2 vector assets in design/icon-exploration. Explore close variants of this design.`;
+        if (window.openai?.sendFollowUpMessage) await window.openai.sendFollowUpMessage({prompt,title:'Refine '+design.id});
+      });
+      figure.append(main,caption,sizes,button);
+      section.querySelector('.drift-studies').append(figure);
+    }
+  });
+  function render() {
+    for (const family of data.families) for (const design of family.designs) {
+      const src = uri(svgFor(design));
+      root.querySelectorAll(`[data-design="${design.id}"] img`).forEach(img => { img.src = src; });
+    }
+    document.getElementById('drift-current-palette').textContent = `${state.palette} · ${state.shape}`;
+  }
+  function save() {
+    window.openai?.setWidgetState?.({modelContent:{appearance:{...state}},privateContent:null})?.catch(() => {});
+  }
+  applySaved(window.openai?.widgetState);
+  render();
+  window.addEventListener('openai:set_globals', event => {
+    if (event.detail?.globals?.widgetState) { applySaved(event.detail.globals.widgetState); render(); }
+  });
+  if (globalThis.Tweak) {
+    const tweak = new Tweak({ container:root, onChange:() => { render(); save(); } });
+    tweak.addSelect(state,'palette',{label:'Palette',options:Object.keys(data.palettes)});
+    tweak.addSelect(state,'shape',{label:'Launcher shape',options:['Rounded','Circle']});
+    const moonTweak = new Tweak({ container:sections[0], onChange:() => { render(); save(); } });
+    moonTweak.addSlider(state,'overlayStrength',{label:'Play visibility',min:50,max:200,step:10,unit:'%'});
+  }
+})();
+</script>

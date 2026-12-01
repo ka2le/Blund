@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs><linearGradient id="bg" x2="0" y2="1"><stop stop-color="#F3F2EE"/><stop offset="1" stop-color="#E4E3DD"/></linearGradient></defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  
+      <path id="playShape" d="M153 135 Q140 127 140 143 V371 Q140 389 155 380 L350 268 Q366 258 350 248 Z" fill="#939CC4"/>
+      <mask id="moonShape" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+        <rect width="512" height="512" fill="black"/>
+        <circle cx="291" cy="251" r="126" fill="white"/>
+        <circle cx="341" cy="211" r="104" fill="black"/>
+      </mask>
+      <rect width="512" height="512" fill="#1E2440" mask="url(#moonShape)"/>
+      <clipPath id="playClip"><path d="M153 135 Q140 127 140 143 V371 Q140 389 155 380 L350 268 Q366 258 350 248 Z"/></clipPath>
+      <rect width="512" height="512" fill="#59628C" mask="url(#moonShape)" clip-path="url(#playClip)"/>
+</svg>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#11303A"/>
+      <stop offset="1" stop-color="#08171D"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+
+  <mask id="cres" maskUnits="userSpaceOnUse"><rect width="512" height="512" fill="#fff"/><circle cx="302" cy="196" r="82" fill="#000"/></mask>
+  <circle cx="262" cy="226" r="96" fill="#C7E8DF" mask="url(#cres)"/>
+  <path d="M112 343.8 C116.4 342.9 129.5 339.1 138.2 338.4 C146.9 337.7 155.6 338.2 164.4 339.6 C173.1 341 181.8 344.1 190.5 346.9 C199.3 349.8 208 353.8 216.7 356.7 C225.5 359.6 234.2 362.7 242.9 364.2 C251.6 365.7 260.4 366.3 269.1 365.7 C277.8 365.1 286.5 363 295.3 360.5 C304 358.1 312.7 354.3 321.5 351.2 C330.2 348.1 338.9 344.4 347.6 342.2 C356.4 340.1 365.1 338.3 373.8 338.1 C382.5 337.8 395.6 340.2 400 340.7" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#4E8C8F" stroke-width="14"/>
+  <circle cx="372" cy="150" r="7" fill="#C7E8DF" opacity=".7"/>
+</svg>
