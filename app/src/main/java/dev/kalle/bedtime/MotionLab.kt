@@ -34,6 +34,7 @@ data class MotionLabState(
     val lastAction: String? = null,
     val notice: String? = null,
     val filteredAcceleration: Boolean = false,
+    val availability: String = "Connecting to motion controls…",
 )
 
 /** Owned by PlaybackService, so the lab works with the activity closed and the player paused. */
@@ -154,6 +155,7 @@ class MotionLab internal constructor(
         gravity.reset()
         resetRecognition()
         _state.value = _state.value.copy(sensing = running, available = registered.motions,
+            availability = if (!running) "Sensors could not start · open Motion lab" else _state.value.availability,
             filteredAcceleration = !registeredLinear,
             notice = if (!running) "Motion sensors could not start." else null)
         return running
@@ -185,6 +187,23 @@ class MotionLab internal constructor(
         }
         val normal = rulesConfigured() && inMotionHours() && !labOpen && !current.testing && !current.recording && inForeground &&
             engine.motionEligible
+        val configured = settings.state.value
+        val availability = when {
+            current.testing -> "Lab test running"
+            current.recording -> "Recording in Motion lab"
+            !configured.enabled -> "Motion controls off"
+            configured.rules.none { it.enabled } -> "No motions enabled"
+            labOpen -> "Paused while Motion lab is open"
+            !inMotionHours() -> "Outside night hours · ${clockTimeLabel(configured.hours.start)}–${clockTimeLabel(configured.hours.end)}"
+            engine.player.mediaItemCount == 0 -> "Open a series to use motion"
+            configured.rules.none { it.enabled && it.motion in current.available } -> "Sensors unavailable · open Motion lab"
+            engine.state.value.problem != null -> "Playback unavailable · open series"
+            !engine.motionEligible -> "Start playback to use motion"
+            !inForeground -> "Motion service inactive · open Motion lab"
+            else -> "Starting motion sensors…"
+        }
+        current = current.copy(availability = availability)
+        _state.value = current
         if (!current.testing && !current.recording && !normal) { stopSensors(); return }
         if (!running && !startSensors(now)) {
             recordStart = null
@@ -232,10 +251,16 @@ class MotionLab internal constructor(
         }
         val targets = if (current.testing) listOf(current.selected) else
             settings.state.value.rules.filter { it.enabled && it.motion in current.available }.map { it.motion }
+        if (targets.isEmpty()) {
+            _state.value = current.copy(availability = "Sensors unavailable · open Motion lab")
+            stopSensors()
+            return
+        }
         val fresh = targets.any { now - (if (it.rotation) lastRotation else lastAcceleration) in 0..500 }
         if (!fresh) {
             latch.reset(now)
             _state.value = current.copy(ready = false,
+                availability = "Waiting for sensor data · open Motion lab",
                 notice = if (now - startedAt > 3000) "Waiting for sensor data. Check that phone sensors are enabled." else null)
             return
         }
@@ -259,6 +284,7 @@ class MotionLab internal constructor(
             }
         }
         _state.value = current.copy(ready = latch.armed, triggers = triggers, lastAction = action, notice = null,
+            availability = if (current.testing) "Lab test running" else "Listening for motion",
             recent = recentMotions(matches.map { it.kind }, current.recent),
             lastMatches = matches.ifEmpty { current.lastMatches })
     }

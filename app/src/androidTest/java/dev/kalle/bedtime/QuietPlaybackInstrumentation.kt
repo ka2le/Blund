@@ -74,6 +74,7 @@ class QuietPlaybackInstrumentation : Instrumentation() {
             val source = File(testContext.filesDir, "quiet-test.wav")
             writeWave(source)
             if (workflowOnly) {
+                runLibraryRecoveryChecks(testContext, results)
                 runWorkflowPlaybackChecks(this, testContext, source, results)
                 report.putString("stream", "\n" + results.joinToString("\n") + "\n")
                 sendStatus(0, report)
@@ -129,6 +130,7 @@ class QuietPlaybackInstrumentation : Instrumentation() {
             runMotionPlaybackChecks(this, testContext, source, results)
             runMotionRuleChecks(this, testContext, source, results)
             runMotionFlipChecks(this, testContext, source, results)
+            runLibraryRecoveryChecks(testContext, results)
             runWorkflowPlaybackChecks(this, testContext, source, results)
             runSeriesSettingsChecks(testContext, results)
             runBackgroundChecks(testContext, results)

@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -129,8 +130,16 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
     val playback by (engine?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(PlaybackState()) })
         .collectAsStateWithLifecycle()
     val playingShow = shows.find { it.id == playback.showId }
-    var renameFor by remember { mutableStateOf<Show?>(null) }
-    var renameText by remember { mutableStateOf("") }
+    var renameId by rememberSaveable { mutableStateOf<String?>(null) }
+    var renameText by rememberSaveable { mutableStateOf("") }
+    var renameDrafts by rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }
+    val renameJobs = remember { mutableMapOf<String, kotlinx.coroutines.Job>() }
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    val browseState = rememberSaveableStateHolder()
+    val libraryListState = rememberLazyListState()
+    val loadError by library.loadFailure.collectAsStateWithLifecycle()
+    val removal by library.removal.collectAsStateWithLifecycle()
+    var confirmRebuild by rememberSaveable { mutableStateOf(false) }
     var sleepFor by remember { mutableStateOf<Show?>(null) }
     var backgroundForId by rememberSaveable { mutableStateOf<String?>(null) }
     var editDefaults by remember { mutableStateOf(false) }
@@ -161,7 +170,36 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) connection.start()
         onDispose { lifecycle.removeObserver(observer); connection.stop() }
     }
-    LaunchedEffect(Unit) { library.loadError?.let { snackbar.showSnackbar(it) } }
+    val beginRename: (Show) -> Unit = { show ->
+        if (renameId != show.id) { renameId = show.id; renameText = renameDrafts[show.id] ?: show.name }
+        renaming = true
+    }
+    val seriesTitle: @Composable (Show, Modifier) -> Unit = { show, modifier ->
+        InlineSeriesName(show.name, renaming && renameId == show.id, renameText,
+            onChange = { text ->
+                renameText = text
+                renameDrafts = HashMap(renameDrafts).apply { put(show.id, text) }
+                // Each series owns its pending write, which survives player/browsing navigation.
+                renameJobs[show.id]?.cancel()
+                if (text.isNotBlank()) renameJobs[show.id] = library.editScope.launch {
+                    delay(250)
+                    try {
+                        library.rename(show.id, text)
+                        library.shows.value.find { it.id == show.id }?.let { engine?.refreshShow(it) }
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Could not rename") }
+                }
+            }, onDone = { if (renameText.isNotBlank()) renaming = false }, modifier = modifier)
+    }
+    LaunchedEffect(removal) {
+        val removed = removal ?: return@LaunchedEffect
+        val result = snackbar.showSnackbar("Removed ${removed.show.name}", "Undo", withDismissAction = true,
+            duration = SnackbarDuration.Long)
+        try {
+            if (result == SnackbarResult.ActionPerformed) library.undoRemoval(removed)
+            else library.finishRemoval(removed)
+        } catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Could not restore series") }
+    }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) scope.launch {
@@ -219,7 +257,7 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
     }
 
     BackHandler(fullPlayer || selectedId != null) {
-        if (fullPlayer) { fullPlayer = false; selectedId = playback.showId }
+        if (fullPlayer) { fullPlayer = false }
         else selectedId = null
     }
 
@@ -227,10 +265,10 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
         if (fullPlayer && playingShow != null && playback.trackUri != null && engine != null) {
             FullPlayer(engine!!, playingShow, library, Modifier.padding(padding),
                 onDim = onDim, onRepair = repair,
-                onCollapse = { fullPlayer = false; selectedId = playingShow.id },
+                onCollapse = { fullPlayer = false },
                 onSleep = { sleepFor = playingShow }, onSettings = { settingsError = null; sleepFor = playingShow },
                 onBackground = { backgroundForId = playingShow.id },
-                onRename = { renameFor = playingShow; renameText = playingShow.name })
+                onRename = { beginRename(playingShow) }, seriesTitle = seriesTitle)
         } else Box(Modifier.fillMaxSize()) {
             if (selected != null) {
                 val backgrounds by library.backgrounds.settings.collectAsStateWithLifecycle()
@@ -251,7 +289,7 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                             modifier = Modifier.matchParentSize().scale(1.5f))
                     }
                     Row {
-                        if (selected == null) GlyphButton(Glyph.Add, "Add a series", !busy) { folderPicker.launch(null) }
+                        if (selected == null && loadError == null) GlyphButton(Glyph.Add, "Add a series", !busy) { folderPicker.launch(null) }
                         GlyphButton(Glyph.Settings, "Settings") {
                             settingsError = null
                             if (selected != null) sleepFor = selected else editDefaults = true
@@ -260,11 +298,23 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (selected == null) {
-                    if (shows.isEmpty()) {
+                    if (loadError != null) {
+                        Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center) {
+                            Text(loadError!!)
+                            Row {
+                                TextButton(enabled = !busy, onClick = { scope.launch {
+                                    busy = true
+                                    try { library.retryLoad() } finally { busy = false }
+                                } }) { Text("Retry") }
+                                TextButton(enabled = !busy, onClick = { confirmRebuild = true }) { Text("Rebuild…") }
+                            }
+                        }
+                    } else if (shows.isEmpty()) {
                         Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center) {
                             Button(onClick = { folderPicker.launch(null) }, enabled = !busy) { Text("Choose a folder") }
                         }
-                    } else ReorderableList(shows, key = { it.id }, modifier = Modifier.weight(1f), commitScope = library.editScope,
+                    } else ReorderableList(shows, key = { it.id }, listState = libraryListState,
+                        modifier = Modifier.weight(1f), commitScope = library.editScope,
                         onCommit = { ordered -> library.setShowOrder(ordered.map { it.id }) }) { show, reordering ->
                             val progress = library.progress(show.id)
                             val uri = if (playback.showId == show.id) playback.trackUri else progress.uri
@@ -287,38 +337,44 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                     }
                 } else {
-                    ShowContents(selected, library, engine, Modifier.weight(1f),
-                        onPlay = { index -> engine?.playShow(selected, index); fullPlayer = true },
-                        onRename = { renameFor = selected; renameText = selected.name },
-                        onOrder = { orderError = null; orderFor = selected },
-                        onBackground = { backgroundForId = selected.id },
-                        onSleep = { sleepFor = selected }, onReset = { confirmReset = selected },
-                        onRefresh = { scope.launch {
-                            busy = true
-                            try {
-                                library.refresh(selected)
-                                library.shows.value.find { it.id == selected.id }?.let { engine?.refreshShow(it) }
-                                snackbar.showSnackbar("Folder refreshed")
-                            } catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Refresh failed") }
-                            finally { busy = false }
-                        } },
-                        onRemove = { scope.launch {
-                            try {
-                                engine?.clearShow(selected.id)
-                                library.remove(selected.id)
-                                selectedId = null
-                            } catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Could not update the library") }
-                        } },
-                        onShare = {
-                            val listing = buildString {
-                                appendLine(selected.name)
-                                selected.tracks.forEach { appendLine((it.folders + it.filename).joinToString(" / ")) }
-                            }
-                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, listing)
-                            }, "Share folder names"))
+                    browseState.SaveableStateProvider(selected.id) {
+                        ShowContents(selected, library, engine, Modifier.weight(1f), seriesTitle = seriesTitle,
+                            onPlay = { index -> engine?.playShow(selected, index); fullPlayer = true },
+                            onRename = { beginRename(selected) },
+                            onOrder = { orderError = null; orderFor = selected },
+                            onBackground = { backgroundForId = selected.id },
+                            onSleep = { sleepFor = selected }, onReset = { confirmReset = selected },
+                            onRefresh = { scope.launch {
+                                busy = true
+                                try {
+                                    library.refresh(selected)
+                                    library.shows.value.find { it.id == selected.id }?.let { engine?.refreshShow(it) }
+                                    snackbar.showSnackbar("Folder refreshed")
+                                } catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Refresh failed") }
+                                finally { busy = false }
+                            } },
+                            onRemove = { scope.launch {
+                                try {
+                                    if (renameId == selected.id && renameText.isNotBlank()) {
+                                        renameJobs[selected.id]?.cancel()
+                                        library.rename(selected.id, renameText)
+                                    }
+                                    engine?.clearShow(selected.id)
+                                    library.remove(selected.id)
+                                    selectedId = null
+                                } catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Could not update the library") }
+                            } },
+                            onShare = {
+                                val listing = buildString {
+                                    appendLine(selected.name)
+                                    selected.tracks.forEach { appendLine((it.folders + it.filename).joinToString(" / ")) }
+                                }
+                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, listing)
+                                }, "Share folder names"))
                         })
+                    }
                 }
                 playback.problem?.let { PlaybackProblemRow(it, repair) }
                 if (playingShow != null) engine?.let { ready ->
@@ -333,22 +389,16 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
             initialView = if (fullPlayer) BackgroundView.PLAYER else BackgroundView.LIST)
     }
 
-    renameFor?.let { show ->
-        AlertDialog(onDismissRequest = { if (!busy) renameFor = null }, title = { Text("Rename") },
-            text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it },
-                singleLine = true, label = { Text("Series name") }) },
-            confirmButton = { TextButton(enabled = !busy && renameText.isNotBlank(), onClick = {
-                scope.launch {
-                    busy = true
-                    try {
-                        library.rename(show.id, renameText)
-                        library.shows.value.find { it.id == show.id }?.let { engine?.refreshShow(it) }
-                        renameFor = null
-                    } catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Could not rename") }
-                    finally { busy = false }
-                }
-            }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { renameFor = null }, enabled = !busy) { Text("Cancel") } })
+    if (confirmRebuild) {
+        AlertDialog(onDismissRequest = { if (!busy) confirmRebuild = false }, title = { Text("Rebuild library?") },
+            text = { Text("Keep a copy of the unreadable index, then start an empty library. Re-add folders afterward. Names and ordering will remain in the protected copy.") },
+            confirmButton = { TextButton(enabled = !busy, onClick = { scope.launch {
+                busy = true
+                try { library.rebuild(); confirmRebuild = false }
+                catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Could not protect the index") }
+                finally { busy = false }
+            } }) { Text("Protect copy & rebuild") } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { confirmRebuild = false }) { Text("Cancel") } })
     }
 
     orderFor?.let { show ->
@@ -415,6 +465,7 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
 @UnstableApi
 @Composable
 private fun ShowContents(show: Show, library: Library, engine: PlaybackEngine?, modifier: Modifier,
+    seriesTitle: @Composable (Show, Modifier) -> Unit,
     onSleep: () -> Unit, onReset: () -> Unit, onRefresh: () -> Unit, onRemove: () -> Unit, onShare: () -> Unit,
     onOrder: () -> Unit, onRename: () -> Unit, onBackground: () -> Unit, onPlay: (Int?) -> Unit) {
     val playback by (engine?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(PlaybackState()) })
@@ -426,13 +477,13 @@ private fun ShowContents(show: Show, library: Library, engine: PlaybackEngine?, 
     var menu by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    var positioned by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(show.id) {
-        if (show.tracks.isNotEmpty()) listState.scrollToItem(current)
+        if (!positioned && show.tracks.isNotEmpty()) { listState.scrollToItem(current); positioned = true }
     }
     Column(modifier) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(show.name, fontSize = 25.sp, modifier = Modifier.weight(1f).padding(vertical = 8.dp),
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            seriesTitle(show, Modifier.weight(1f).padding(vertical = 8.dp))
             Box {
                 GlyphButton(Glyph.More, "Series options") { menu = true }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

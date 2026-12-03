@@ -41,7 +41,8 @@ fun MotionSettingsDialog(store: MotionSettingsStore, lab: MotionLab?, onLab: () 
         Row(Modifier.fillMaxWidth().padding(bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             MotionMark(Modifier.size(64.dp))
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                Text(if (settings.enabled) "Ready when you are" else "Motion controls off", fontSize = 18.sp,
+                Text(if (!settings.enabled) "Motion controls off" else if (lab == null) "Connecting to motion controls…"
+                    else labState.availability, fontSize = 18.sp,
                     fontWeight = FontWeight.Medium)
                 Text("All books & shows", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

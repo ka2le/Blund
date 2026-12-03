@@ -51,7 +51,11 @@ fun MiniPlayer(engine: PlaybackEngine, show: Show, onOpen: () -> Unit) {
 fun FullPlayer(engine: PlaybackEngine, show: Show, library: Library, modifier: Modifier = Modifier,
     onDim: () -> Unit,
     onCollapse: () -> Unit, onSleep: () -> Unit, onSettings: () -> Unit, onRename: () -> Unit,
-    onBackground: () -> Unit, onRepair: (PlaybackProblem) -> Unit) {
+    onBackground: () -> Unit, onRepair: (PlaybackProblem) -> Unit,
+    seriesTitle: @Composable (Show, Modifier) -> Unit = { series, titleModifier ->
+        Text(series.name, fontSize = 25.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = titleModifier)
+    }) {
     val state by engine.state.collectAsStateWithLifecycle()
     val track = show.tracks.find { it.uri == state.trackUri } ?: return
     var menu by remember { mutableStateOf(false) }
@@ -67,7 +71,7 @@ fun FullPlayer(engine: PlaybackEngine, show: Show, library: Library, modifier: M
                 .padding(horizontal = 24.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    GlyphButton(Glyph.Down, "Show episode list", onClick = onCollapse)
+                    GlyphButton(Glyph.Down, "Return to browsing", onClick = onCollapse)
                     IconButton(onClick = onDim) {
                         Icon(painterResource(R.drawable.ic_blund_eye),
                             contentDescription = "Dim phone screen",
@@ -83,8 +87,10 @@ fun FullPlayer(engine: PlaybackEngine, show: Show, library: Library, modifier: M
                     }
                 }
                 Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(show.name, fontSize = 25.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    ProvideTextStyle(MaterialTheme.typography.headlineSmall.copy(fontSize = 25.sp,
+                        fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)) {
+                        seriesTitle(show, Modifier)
+                    }
                     if (track.section.isNotBlank()) Text(track.section, fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)

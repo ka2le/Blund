@@ -43,11 +43,17 @@ class Library(private val context: Context,
     private val mutex = Mutex()
     private val _shows = MutableStateFlow<List<Show>>(emptyList())
     val shows = _shows.asStateFlow()
-    var loadError: String? = null
-        private set
+    private val _loadError = MutableStateFlow<String?>(null)
+    val loadFailure = _loadError.asStateFlow()
+    val loadError: String? get() = _loadError.value
+    data class Removal(val show: Show, val index: Int, val progress: Progress, val wasLastShow: Boolean)
+    private val _removal = MutableStateFlow<Removal?>(null)
+    val removal = _removal.asStateFlow()
 
-    init {
-        if (file.baseFile.exists()) {
+    init { readLibrary() }
+
+    private fun readLibrary() {
+        if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) {
             runCatching {
                 val json = file.openRead().bufferedReader().use { JSONArray(it.readText()) }
                 _shows.value = (0 until json.length()).map { index ->
@@ -60,7 +66,28 @@ class Library(private val context: Context,
                             (0 until path.length()).map { path.getString(it) })
                     }, s.optBoolean("manualOrder", false))
                 }
-            }.onFailure { loadError = "The saved library could not be read. Re-add your folders to rebuild it." }
+                _loadError.value = null
+            }.onFailure { _loadError.value = "The saved library could not be read. Your original index is protected." }
+        }
+    }
+
+    suspend fun retryLoad() = withContext(Dispatchers.IO) { mutex.withLock { readLibrary() } }
+
+    /** A separate recovery transaction: never overwrite the only copy of an unreadable index. */
+    suspend fun rebuild(): File = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            check(loadError != null) { "The library can be read. Retry before rebuilding." }
+            val backup = File(context.filesDir, "library-unreadable-${java.util.UUID.randomUUID()}.json")
+            try {
+                file.openRead().use { source -> backup.outputStream().use { target ->
+                    source.copyTo(target); target.flush(); target.fd.sync()
+                } }
+            } catch (error: Exception) { backup.delete(); throw error }
+            val previousError = loadError
+            _loadError.value = null
+            try { persist(emptyList()); _shows.value = emptyList() }
+            catch (error: Exception) { _loadError.value = previousError; throw error }
+            backup
         }
     }
 
@@ -122,6 +149,7 @@ class Library(private val context: Context,
 
     suspend fun addTree(tree: Uri): Int = withContext(Dispatchers.IO) {
         mutex.withLock {
+            check(loadError == null) { "Retry reading the saved library or choose Rebuild first." }
             val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val scanner = FolderScanner(context)
             val scanned = scanner.scan(root, scanner.name(root))
@@ -161,13 +189,40 @@ class Library(private val context: Context,
         }
     }
 
-    suspend fun remove(id: String) = withContext(Dispatchers.IO) {
+    suspend fun remove(id: String): Removal = withContext(Dispatchers.IO) {
         mutex.withLock {
+            val index = _shows.value.indexOfFirst { it.id == id }
+            require(index >= 0) { "This series is no longer in the library." }
+            val removed = Removal(_shows.value[index], index, progress(id), lastShowId == id)
             val shows = _shows.value.filterNot { it.id == id }
             persist(shows)
+            _removal.value?.let { if (shows.none { show -> show.id == it.show.id }) backgrounds.removeShow(it.show.id) }
             _shows.value = shows
             if (lastShowId == id) lastShowId = null
-            backgrounds.removeShow(id)
+            _removal.value = removed
+            removed
+        }
+    }
+
+    suspend fun undoRemoval(removed: Removal) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            check(_removal.value === removed) { "This removal can no longer be undone." }
+            check(_shows.value.none { it.id == removed.show.id }) { "This folder was already added again." }
+            val restored = _shows.value.toMutableList().apply { add(removed.index.coerceAtMost(size), removed.show) }
+            persist(restored)
+            saveProgress(removed.show.id, removed.progress)
+            if (removed.wasLastShow && lastShowId == null) lastShowId = removed.show.id
+            _shows.value = restored
+            _removal.value = null
+        }
+    }
+
+    suspend fun finishRemoval(removed: Removal) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (_removal.value === removed) {
+                if (_shows.value.none { it.id == removed.show.id }) backgrounds.removeShow(removed.show.id)
+                _removal.value = null
+            }
         }
     }
 
@@ -201,6 +256,7 @@ class Library(private val context: Context,
     }
 
     private fun persist(shows: List<Show>) {
+        check(loadError == null) { "The unreadable library is protected. Retry or choose Rebuild first." }
         val json = JSONArray()
         shows.forEach { show ->
             val tracks = JSONArray()

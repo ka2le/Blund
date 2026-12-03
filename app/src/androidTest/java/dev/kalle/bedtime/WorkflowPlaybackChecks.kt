@@ -105,10 +105,18 @@ internal fun runWorkflowPlaybackChecks(instrumentation: Instrumentation, context
         check(Library(context).shows.value.single() == refreshed)
         results += "Workflow: failed folder scan leaves persisted library and file order unchanged"
         failScan = false
+        var renameState: PlaybackState? = null
+        main { renameState = engine!!.state.value }
         runBlocking { library.rename(original.id, "Renamed workflow") }
         val afterRename = runBlocking { library.refresh(original) }!!
         check(afterRename.name == "Renamed workflow")
-        main { engine!!.refreshShow(afterRename) }
+        main {
+            engine!!.refreshShow(afterRename)
+            check(engine!!.state.value.timerSettings == renameState!!.timerSettings)
+            check(engine!!.state.value.listenedMs >= renameState!!.listenedMs)
+            check(engine!!.state.value.playRequested == renameState!!.playRequested)
+            check(engine!!.state.value.trackUri == renameState!!.trackUri)
+        }
         results += "Workflow: a background scan started from an older snapshot preserves a newer series name"
         scan = refreshed.copy(tracks = listOf(tracks[2]))
         val currentRemoved = runBlocking { library.refresh(refreshed) }!!
@@ -144,5 +152,12 @@ internal fun runWorkflowPlaybackChecks(instrumentation: Instrumentation, context
         await("repaired file ready") { engine!!.player.playbackState == Player.STATE_READY }
         main { check(!engine!!.player.playWhenReady) }
         results += "Workflow: error names the affected file and Retry prepares repaired audio without autoplay"
+        main { engine!!.playShow(original) }
+        await("playing before library removal") { engine!!.player.isPlaying }
+        main { engine!!.clearShow(original.id) }
+        val removal = runBlocking { library.remove(original.id) }
+        runBlocking { library.undoRemoval(removal) }
+        main { check(!engine!!.player.playWhenReady && engine!!.player.mediaItemCount == 0) }
+        results += "Workflow: Undo after removing the playing series restores membership without loading or starting audio"
     } finally { main { engine?.release() } }
 }

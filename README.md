@@ -104,3 +104,9 @@ Gradle writes `app/build/outputs/apk/debug/app-debug.apk`.
 - [Implementation notes](docs/implementation-notes.md) — detailed behavior and historical verification records.
 
 Unit tests and lint run as part of the standard build. Device/emulator checks are separate; hardware motion behavior and manufacturer-specific notification presentation still need physical-device verification.
+
+## Latest update — 3 December 2026
+
+Protected library recovery, retained browsing position, complete removal Undo, accurate motion availability and inline series renaming.
+
+[Download the latest APK](https://github.com/ka2le/Blund/releases/latest/download/Blund.apk) · [Changes and verification](docs/RELEASE-2026-12-03.md)

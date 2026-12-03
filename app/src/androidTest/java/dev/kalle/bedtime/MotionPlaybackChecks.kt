@@ -252,6 +252,7 @@ internal fun runMotionRuleChecks(instrumentation: Instrumentation, context: Cont
         }
         await("manual pause releases sensors immediately") { !input.started && !lab!!.holdingWakeLock }
         main {
+            check(lab!!.state.value.availability == "Start playback to use motion")
             MotionAction.entries.forEach { check(!MotionFeedback(context, engine!!).act(it)) }
             motionHoursOpen = false; lab!!.refreshEnvironment()
             check(!input.started)
@@ -289,6 +290,7 @@ internal fun runMotionRuleChecks(instrumentation: Instrumentation, context: Cont
 
         main { store.update(store.state.value.copy(enabled = false)) }
         await("global switch releases resources") { !input.started && !lab!!.holdingWakeLock }
+        main { check(lab!!.state.value.availability == "Motion controls off") }
         main { store.update(store.state.value.copy(enabled = true)) }
         await("global switch starts monitoring") { input.started }
         main { lab!!.setLabOpen(true) }
@@ -301,6 +303,7 @@ internal fun runMotionRuleChecks(instrumentation: Instrumentation, context: Cont
 
         main { lab!!.setTesting(false); lab!!.setLabOpen(false); motionHoursOpen = false; engine!!.player.play(); lab!!.refreshEnvironment() }
         await("night hours end releases sensors") { !input.started && !lab!!.holdingWakeLock }
+        main { check(lab!!.state.value.availability.startsWith("Outside night hours")) }
         main { motionHoursOpen = true; lab!!.refreshEnvironment() }
         await("night hours begin enables shortcuts") { input.started && lab!!.holdingWakeLock }
         results += "Saved motions: night hours disarm sensors and wake lock outside the window and re-enable them inside it"
