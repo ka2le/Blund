@@ -11,10 +11,11 @@ android {
         applicationId = "dev.kalle.bedtime"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         testInstrumentationRunner = "dev.kalle.bedtime.QuietPlaybackInstrumentation"
     }
+    buildTypes.getByName("release") { signingConfig = signingConfigs.getByName("debug"); isDebuggable = false }
     buildFeatures { compose = true }
     signingConfigs.getByName("debug") {
         storeFile = rootProject.file(".signing/debug.keystore")

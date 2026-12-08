@@ -571,16 +571,18 @@ class PlaybackEngine(private val context: Context, private val library: Library,
     }
 
     private fun stopForSleep() {
-        pauseForSleep()
-        // Keep the prepared queue and position. The preset is ready immediately, with zero
+        pauseForSleep(rewind = true)
+        // Keep the prepared queue. The preset is ready immediately, with zero
         // elapsed time/files; ordinary pause/resume still preserves an unfinished countdown.
         saveProgress()
     }
 
-    private fun pauseForSleep() {
+    private fun pauseForSleep(rewind: Boolean = false) {
         motionPaused = false
         sleepTimerFinished = true
         exoPlayer.pause()
+        // Only a timed stop rewinds; natural file/section endings retain their boundary.
+        if (rewind) player.seekTo((player.currentPosition - 2 * 60_000L).coerceAtLeast(0))
         resetTimer(afterSleep = true)
     }
 

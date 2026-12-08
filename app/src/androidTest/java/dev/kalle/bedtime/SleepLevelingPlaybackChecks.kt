@@ -176,13 +176,14 @@ internal fun runSleepAndLevelingChecks(instrumentation: Instrumentation, context
         var stoppedPosition = 0L
         main {
             stoppedPosition = engine!!.player.currentPosition
+            check(stoppedPosition == 0L) { "Timed expiry within two minutes must rewind to the file start" }
             val saved = library.progress(show.id)
             // Pause is asynchronous at the renderer; the reported position can settle a few ms
             // beyond the main-thread pause/save call.
             check(abs(saved.positionMs - stoppedPosition) < 200) { "Saved $saved; paused at $stoppedPosition" }
             check(saved.uri == engine!!.player.currentMediaItem!!.mediaId)
         }
-        passed("Minute expiry pauses, saves position, resets preset/counters and restores fade")
+        passed("Minute expiry pauses, rewinds to the file start within two minutes, saves position, resets preset/counters and restores fade")
         offset.addAndGet(120_000)
         SystemClock.sleep(200)
         val controllerFuture = AtomicReference<ListenableFuture<MediaController>>()
@@ -269,6 +270,7 @@ internal fun runSleepAndLevelingChecks(instrumentation: Instrumentation, context
         start(filePreset)
         main { engine!!.next(); engine!!.seek(59_500) }
         assertReset(filePreset)
+        main { check(engine!!.player.currentPosition >= 59_500L) { "Final-file expiry must not rewind" } }
         passed("Timer expiry at the last file still resets the saved preset")
         main { engine!!.togglePlay() }
         await("restart after final-file expiry") { engine!!.player.isPlaying && engine!!.player.currentMediaItemIndex == 0 }

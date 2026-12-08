@@ -1,4 +1,8 @@
 <p align="center">
+
+## Android release — 8 December 2026
+
+Timed sleep expiry rewinds playback by two minutes (bounded at the file start), while natural file/section endings retain their boundary. See [verified 0.1.1 source and APK notes](RELEASE-2026-12-08.md).
   <img src="design/blund-icon.png" alt="Blund's closed-eye icon" width="112" />
 </p>
 

@@ -21,12 +21,12 @@ if (-not (Test-Path -LiteralPath $signingKey)) {
 
 Push-Location -LiteralPath $projectRoot
 try {
-    $tasks = @(if ($SkipChecks) { 'assembleDebug' } else { 'testDebugUnitTest'; 'lintDebug'; 'assembleDebug' })
+    $tasks = @(if ($SkipChecks) { 'assembleRelease' } else { 'testDebugUnitTest'; 'lintDebug'; 'assembleRelease' })
     & (Join-Path $projectRoot 'gradlew.bat') @tasks --console=plain
     if ($LASTEXITCODE -ne 0) { throw "Android build failed (exit $LASTEXITCODE)." }
     $outputDir = Join-Path $projectRoot 'dist'
     New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
-    $builtApk = Join-Path $projectRoot 'app\build\outputs\apk\debug\app-debug.apk'
+    $builtApk = Join-Path $projectRoot 'app\build\outputs\apk\release\app-release.apk'
     Copy-Item -LiteralPath $builtApk -Destination (Join-Path $outputDir 'Blund.apk')
     # Keep the original download path current for existing shortcuts.
     Copy-Item -LiteralPath $builtApk -Destination (Join-Path $outputDir 'BedtimePlayer.apk')
