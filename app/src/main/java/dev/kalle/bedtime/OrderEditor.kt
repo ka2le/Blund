@@ -85,17 +85,17 @@ fun OrderEditor(show: Show, saving: Boolean, error: String?, onDismiss: () -> Un
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") }
-                    Text("Playlist order", fontSize = 20.sp)
+                    TextButton(onClick = onDismiss, enabled = !saving) { Text(uiText("Cancel", "Avbryt")) }
+                    Text(uiText("Playlist order", "Spelordning"), fontSize = 20.sp)
                     TextButton(onClick = { onSave(if (suggested) null else draft.map { it.uri }) },
-                        enabled = !saving && dragging == null) { Text("Save") }
+                        enabled = !saving && dragging == null) { Text(uiText("Save", "Spara")) }
                 }
                 Text(show.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.primary)
-                Text("Hold ≡ and drag, or use the arrows. Your files stay in their original folders.",
+                Text(uiText("Hold ≡ and drag, or use the arrows. Your files stay in their original folders.", "Håll ned ≡ och dra eller använd pilarna. Filerna ligger kvar i sina ursprungliga mappar."),
                     fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
                 TextButton(onClick = { draft = PlaylistOrder.suggested(show.tracks); suggested = true },
-                    enabled = !saving && dragging == null) { Text("Reset to suggested order") }
+                    enabled = !saving && dragging == null) { Text(uiText("Reset to suggested order", "Återställ föreslagen ordning")) }
                 if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
                 LazyColumn(state = listState, modifier = Modifier.weight(1f), userScrollEnabled = dragging == null) {
@@ -117,12 +117,12 @@ fun OrderEditor(show: Show, saving: Boolean, error: String?, onDismiss: () -> Un
                                 Column {
                                     IconButton(onClick = { move(index, index - 1) },
                                         enabled = !saving && dragging == null && index > 0,
-                                        modifier = Modifier.semantics { contentDescription = "Move ${track.title} up" }) { Text("↑") }
+                                        modifier = Modifier.semantics { contentDescription = (if (AppLanguage.swedish) "Flytta upp ${track.title}" else "Move ${track.title} up") }) { Text("↑") }
                                     IconButton(onClick = { move(index, index + 1) },
                                         enabled = !saving && dragging == null && index < draft.lastIndex,
-                                        modifier = Modifier.semantics { contentDescription = "Move ${track.title} down" }) { Text("↓") }
+                                        modifier = Modifier.semantics { contentDescription = (if (AppLanguage.swedish) "Flytta ned ${track.title}" else "Move ${track.title} down") }) { Text("↓") }
                                 }
-                                Box(Modifier.size(48.dp).semantics { contentDescription = "Hold to reorder ${track.title}" }
+                                Box(Modifier.size(48.dp).semantics { contentDescription = (if (AppLanguage.swedish) "Håll ned för att flytta ${track.title}" else "Hold to reorder ${track.title}") }
                                     .pointerInput(track.uri, saving) {
                                         if (!saving) detectDragGesturesAfterLongPress(
                                             onDragStart = {

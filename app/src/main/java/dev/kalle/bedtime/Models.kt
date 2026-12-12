@@ -1,20 +1,26 @@
 package dev.kalle.bedtime
 
 data class Track(val uri: String, val filename: String, val folders: List<String>) {
-    val recognition: RecognizedName by lazy { NameRecognition.read(filename, folders) }
+    private val english by lazy { NameRecognition.read(filename, folders, swedish = false) }
+    private val swedish by lazy { NameRecognition.read(filename, folders, swedish = true) }
+    val recognition: RecognizedName get() = if (AppLanguage.swedish) swedish else english
     val title: String get() = recognition.title
     val folderLabel: String get() = folders.joinToString(" / ")
-    val section: String get() = recognition.season?.let { "Season $it" } ?: folders.firstOrNull().orEmpty()
-    val labels: List<String> get() = listOfNotNull(recognition.season?.let { "Season $it" }) + folders
+    // Grouping is a playback rule. Only the displayed season label is localized.
+    val sectionKey: String get() = recognition.season?.let { "Season $it" } ?: folders.firstOrNull().orEmpty()
+    val section: String get() = recognition.season?.let { if (AppLanguage.swedish) "Säsong $it" else "Season $it" } ?: folders.firstOrNull().orEmpty()
+    val labels: List<String> get() = listOfNotNull(recognition.season?.let { (if (AppLanguage.swedish) "Säsong $it" else "Season $it") }) + folders
 }
 
 data class Show(val id: String, val name: String, val tracks: List<Track>, val manualOrder: Boolean = false)
 
 fun endsSection(tracks: List<Track>, index: Int): Boolean =
-    index == tracks.lastIndex || tracks.getOrNull(index)?.section != tracks.getOrNull(index + 1)?.section
+    index == tracks.lastIndex || tracks.getOrNull(index)?.sectionKey != tracks.getOrNull(index + 1)?.sectionKey
 data class Progress(val uri: String = "", val positionMs: Long = 0)
-enum class SleepMode(val label: String) {
-    OFF("Off"), MINUTES("Minutes"), FILES("Files"), FIRST("Whichever comes first"), LAST("Whichever comes last")
+enum class SleepMode(private val labelEn: String) {
+    OFF("Off"), MINUTES("Minutes"), FILES("Episodes"), FIRST("Whichever comes first"), LAST("Whichever comes last");
+
+    val label: String get() = enumText(labelEn)
 }
 
 data class SleepSettings(

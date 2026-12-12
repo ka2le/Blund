@@ -10,19 +10,19 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 internal fun levelingLabel(strength: Int) = when (strength) {
-    0 -> "Off"
-    100 -> "Strong"
+    0 -> uiText("Off", "Av")
+    100 -> uiText("Strong", "Kraftig")
     else -> "$strength%"
 }
 
 @Composable
-internal fun LoudnessLevelingControl(strength: Int, onStrengthChange: (Int) -> Unit) {
-    Text("Loudness leveling: ${levelingLabel(strength)}")
-    Slider(value = strength.toFloat(), onValueChange = { onStrengthChange(it.roundToInt()) },
+internal fun LoudnessLevelingControl(strength: Int, enabled: Boolean, onStrengthChange: (Int) -> Unit) {
+    Text((if (AppLanguage.swedish) "Volymutjämning: ${levelingLabel(strength)}" else "Loudness leveling: ${levelingLabel(strength)}"), style = MaterialTheme.typography.bodyLarge)
+    Slider(value = strength.toFloat(), enabled = enabled, onValueChange = { onStrengthChange(it.roundToInt()) },
         valueRange = 0f..100f, steps = 9,
-        modifier = Modifier.semantics { contentDescription = "Loudness leveling strength" })
+        modifier = Modifier.semantics { contentDescription = uiText("Loudness leveling strength", "Grad av volymutjämning") })
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Off", fontSize = 12.sp)
-        Text("Strong", fontSize = 12.sp)
+        Text(uiText("Off", "Av"), fontSize = 12.sp)
+        Text(uiText("Strong", "Kraftig"), fontSize = 12.sp)
     }
 }

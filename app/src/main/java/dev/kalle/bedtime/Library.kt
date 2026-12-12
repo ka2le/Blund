@@ -28,6 +28,7 @@ class BedtimeApp : Application() {
         private set
     override fun onCreate() {
         super.onCreate()
+        AppLanguage.load(this)
         library = Library(this)
         motionSettings = MotionSettingsStore(this)
     }
@@ -67,7 +68,7 @@ class Library(private val context: Context,
                     }, s.optBoolean("manualOrder", false))
                 }
                 _loadError.value = null
-            }.onFailure { _loadError.value = "The saved library could not be read. Your original index is protected." }
+            }.onFailure { _loadError.value = uiText("The saved library could not be read. Your original index is protected.", "Det gick inte att läsa det sparade biblioteket. Det ursprungliga registret är skyddat.") }
         }
     }
 
@@ -76,7 +77,7 @@ class Library(private val context: Context,
     /** A separate recovery transaction: never overwrite the only copy of an unreadable index. */
     suspend fun rebuild(): File = withContext(Dispatchers.IO) {
         mutex.withLock {
-            check(loadError != null) { "The library can be read. Retry before rebuilding." }
+            check(loadError != null) { uiText("The library can be read. Retry before rebuilding.", "Biblioteket går att läsa. Försök igen innan du bygger om det.") }
             val backup = File(context.filesDir, "library-unreadable-${java.util.UUID.randomUUID()}.json")
             try {
                 file.openRead().use { source -> backup.outputStream().use { target ->
@@ -149,11 +150,11 @@ class Library(private val context: Context,
 
     suspend fun addTree(tree: Uri): Int = withContext(Dispatchers.IO) {
         mutex.withLock {
-            check(loadError == null) { "Retry reading the saved library or choose Rebuild first." }
+            check(loadError == null) { uiText("Retry reading the saved library or choose Rebuild first.", "Försök läsa det sparade biblioteket igen eller välj Bygg om först.") }
             val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val scanner = FolderScanner(context)
             val scanned = scanner.scan(root, scanner.name(root))
-            require(scanned.tracks.isNotEmpty()) { "No MP3 files found. Select a folder containing this book/show's audio." }
+            require(scanned.tracks.isNotEmpty()) { uiText("No MP3 files found. Select a folder containing this book/show's audio.", "Inga MP3-filer hittades. Välj en mapp med ljudfiler för boken eller serien.") }
             val previous = _shows.value.find { it.id == scanned.id }
             val newShows = listOf(if (previous == null) scanned else scanned.copy(
                 name = previous.name, tracks = PlaylistOrder.reconcile(previous, scanned.tracks), manualOrder = previous.manualOrder))
@@ -181,7 +182,7 @@ class Library(private val context: Context,
 
     suspend fun rename(id: String, name: String) = withContext(Dispatchers.IO) {
         val clean = name.trim()
-        require(clean.isNotEmpty()) { "Enter a name." }
+        require(clean.isNotEmpty()) { uiText("Enter a name.", "Ange ett namn.") }
         mutex.withLock {
             val updated = _shows.value.map { if (it.id == id) it.copy(name = clean) else it }
             persist(updated)
@@ -192,7 +193,7 @@ class Library(private val context: Context,
     suspend fun remove(id: String): Removal = withContext(Dispatchers.IO) {
         mutex.withLock {
             val index = _shows.value.indexOfFirst { it.id == id }
-            require(index >= 0) { "This series is no longer in the library." }
+            require(index >= 0) { uiText("This series is no longer in the library.", "Serien finns inte längre i biblioteket.") }
             val removed = Removal(_shows.value[index], index, progress(id), lastShowId == id)
             val shows = _shows.value.filterNot { it.id == id }
             persist(shows)
@@ -206,8 +207,8 @@ class Library(private val context: Context,
 
     suspend fun undoRemoval(removed: Removal) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            check(_removal.value === removed) { "This removal can no longer be undone." }
-            check(_shows.value.none { it.id == removed.show.id }) { "This folder was already added again." }
+            check(_removal.value === removed) { uiText("This removal can no longer be undone.", "Det går inte längre att ångra borttagningen.") }
+            check(_shows.value.none { it.id == removed.show.id }) { uiText("This folder was already added again.", "Mappen har redan lagts till igen.") }
             val restored = _shows.value.toMutableList().apply { add(removed.index.coerceAtMost(size), removed.show) }
             persist(restored)
             saveProgress(removed.show.id, removed.progress)
@@ -230,7 +231,7 @@ class Library(private val context: Context,
         mutex.withLock {
             val available = _shows.value.associateBy { it.id }
             require(ids.size == available.size && ids.toSet() == available.keys) {
-                "The library changed. Reopen it and try again."
+                uiText("The library changed. Reopen it and try again.", "Biblioteket har ändrats. Öppna det igen och försök på nytt.")
             }
             val updated = ids.map { available.getValue(it) }
             persist(updated)
@@ -240,11 +241,11 @@ class Library(private val context: Context,
 
     suspend fun setOrder(id: String, uris: List<String>?) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val show = _shows.value.find { it.id == id } ?: error("This book/show is no longer in the library.")
+            val show = _shows.value.find { it.id == id } ?: error(uiText("This book/show is no longer in the library.", "Boken eller serien finns inte längre i biblioteket."))
             val byUri = show.tracks.associateBy { it.uri }
             val ordered = if (uris == null) PlaylistOrder.suggested(show.tracks) else {
                 require(uris.size == show.tracks.size && uris.toSet() == byUri.keys) {
-                    "The file list changed. Reopen Order and try again."
+                    uiText("The file list changed. Reopen Order and try again.", "Fillistan har ändrats. Öppna Ändra ordning och försök igen.")
                 }
                 uris.map { byUri.getValue(it) }
             }
@@ -256,7 +257,7 @@ class Library(private val context: Context,
     }
 
     private fun persist(shows: List<Show>) {
-        check(loadError == null) { "The unreadable library is protected. Retry or choose Rebuild first." }
+        check(loadError == null) { uiText("The unreadable library is protected. Retry or choose Rebuild first.", "Biblioteket kunde inte läsas och är skyddat. Försök igen eller välj Bygg om först.") }
         val json = JSONArray()
         shows.forEach { show ->
             val tracks = JSONArray()
@@ -294,9 +295,9 @@ private class FolderScanner(private val context: Context) {
     private val resolver = context.contentResolver
     fun name(uri: Uri): String = resolver.query(uri,
         arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
-        if (!it.moveToFirst()) throw FolderUnavailableException("Folder is unavailable. Please select it again.")
+        if (!it.moveToFirst()) throw FolderUnavailableException(uiText("Folder is unavailable. Please select it again.", "Mappen är inte tillgänglig. Välj den igen."))
         it.getString(0)
-    } ?: throw FolderUnavailableException("Folder is unavailable. Please select it again.")
+    } ?: throw FolderUnavailableException(uiText("Folder is unavailable. Please select it again.", "Mappen är inte tillgänglig. Välj den igen."))
 
     fun children(uri: Uri): List<Document> {
         val childUri = DocumentsContract.buildChildDocumentsUriUsingTree(uri, DocumentsContract.getDocumentId(uri))
@@ -304,12 +305,12 @@ private class FolderScanner(private val context: Context) {
         resolver.query(childUri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE),
             null, null, null)?.use { cursor ->
-            check(!cursor.extras.getBoolean(DocumentsContract.EXTRA_LOADING, false)) { "Folder is still loading. Try again." }
+            check(!cursor.extras.getBoolean(DocumentsContract.EXTRA_LOADING, false)) { uiText("Folder is still loading. Try again.", "Mappen läses fortfarande in. Försök igen.") }
             while (cursor.moveToNext()) {
                 result += Document(DocumentsContract.buildDocumentUriUsingTree(uri, cursor.getString(0)),
                     cursor.getString(1), cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR)
             }
-        } ?: error("Cannot read this folder. Re-select it to restore access.")
+        } ?: error(uiText("Cannot read this folder. Re-select it to restore access.", "Det går inte att läsa mappen. Välj den igen för att ge åtkomst."))
         return result.sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }
     }
 
@@ -320,7 +321,7 @@ private class FolderScanner(private val context: Context) {
         val tracks = mutableListOf<Track>()
         val visited = mutableSetOf<String>()
         fun walk(folder: Uri, path: List<String>) {
-            check(path.size < 64) { "This folder structure is too deeply nested." }
+            check(path.size < 64) { uiText("This folder structure is too deeply nested.", "Mappen har för många nivåer av undermappar.") }
             if (!visited.add(folder.toString())) return
             children(folder).forEach { child ->
                 if (child.directory) walk(child.uri, path + child.name)

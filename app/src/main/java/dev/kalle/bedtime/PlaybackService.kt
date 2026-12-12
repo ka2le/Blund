@@ -82,7 +82,7 @@ class PlaybackService : MediaSessionService() {
                         .setSessionCommand(addMinutes)
                         .setSlots(CommandButton.SLOT_BACK, CommandButton.SLOT_OVERFLOW).build())
                     if (mode != SleepMode.MINUTES) add(CommandButton.Builder(CommandButton.ICON_PLAYLIST_ADD)
-                        .setDisplayName("+${defaults.fileStep} episode")
+                        .setDisplayName((if (AppLanguage.swedish) "+${defaults.fileStep} avsnitt" else "+${defaults.fileStep} episode"))
                         .setSessionCommand(addFiles)
                         .setSlots(CommandButton.SLOT_BACK, CommandButton.SLOT_OVERFLOW).build())
                 }

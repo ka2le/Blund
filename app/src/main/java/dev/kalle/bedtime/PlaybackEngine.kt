@@ -189,9 +189,9 @@ class PlaybackEngine(private val context: Context, private val library: Library,
                 motionPaused = false
                 sleepTimerFinished = false
                 val selected = show
-                val file = selected?.tracks?.find { it.uri == player.currentMediaItem?.mediaId }?.filename ?: "File"
+                val file = selected?.tracks?.find { it.uri == player.currentMediaItem?.mediaId }?.filename ?: uiText("File", "Fil")
                 android.util.Log.w("BlundPlayback", "Playback failed: $file", error)
-                problem = selected?.let { PlaybackProblem(it.id, "Cannot play $file",
+                problem = selected?.let { PlaybackProblem(it.id, (if (AppLanguage.swedish) "Det går inte att spela upp $file" else "Cannot play $file"),
                     if (error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION) PlaybackRepair.SELECT_FOLDER
                     else PlaybackRepair.RETRY) }
                 message = null
@@ -382,7 +382,7 @@ class PlaybackEngine(private val context: Context, private val library: Library,
                 if (show?.id == selected.id) {
                     val access = failure is SecurityException || failure is FolderUnavailableException || failure is java.io.FileNotFoundException
                     problem = PlaybackProblem(selected.id,
-                        if (access) "Folder unavailable · ${selected.name}" else "Could not refresh · ${selected.name}",
+                        if (access) (if (AppLanguage.swedish) "Mappen är inte tillgänglig · ${selected.name}" else "Folder unavailable · ${selected.name}") else (if (AppLanguage.swedish) "Det gick inte att uppdatera · ${selected.name}" else "Could not refresh · ${selected.name}"),
                         if (access) PlaybackRepair.SELECT_FOLDER else PlaybackRepair.REFRESH, fromFolderScan = true)
                     publish()
                 }
@@ -412,7 +412,7 @@ class PlaybackEngine(private val context: Context, private val library: Library,
         publish()
     }
 
-    fun cancelTimer() { clock = null; timerNeedsRearm = false; message = "Sleep timer off for this session"; applyVolume(); publish() }
+    fun cancelTimer() { clock = null; timerNeedsRearm = false; message = uiText("Sleep timer off for this session", "Insomningstimern är avstängd för den här lyssningen"); applyVolume(); publish() }
     fun extendTimer(minutes: Boolean) {
         val selected = show ?: return
         accountTime()
@@ -490,7 +490,7 @@ class PlaybackEngine(private val context: Context, private val library: Library,
             if (removedCurrent) {
                 val replacement = updated.tracks.indexOfFirst { it.uri == replacementUri }
                 if (replacement >= 0) player.seekTo(replacement, 0)
-                problem = PlaybackProblem(updated.id, "File removed · ${currentFile?.filename ?: "Current file"}", PlaybackRepair.REFRESH)
+                problem = PlaybackProblem(updated.id, (if (AppLanguage.swedish) "Filen har tagits bort · ${currentFile?.filename ?: "Aktuell fil"}" else "File removed · ${currentFile?.filename ?: "Current file"}"), PlaybackRepair.REFRESH)
                 message = null
             } else if (problem?.fromFolderScan == true || problem?.repair == PlaybackRepair.SELECT_FOLDER) problem = null
         } finally {
@@ -561,7 +561,7 @@ class PlaybackEngine(private val context: Context, private val library: Library,
             } else if (!hasNext) {
                 clock = null
                 timerNeedsRearm = true
-                message = "End of book/show"
+                message = uiText("End of book/show", "Slut på boken eller serien")
                 player.pause()
             } else player.play()
             applyVolume()

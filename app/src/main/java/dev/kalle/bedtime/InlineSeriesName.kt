@@ -1,6 +1,8 @@
 package dev.kalle.bedtime
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalTextStyle
@@ -24,17 +26,18 @@ import androidx.compose.ui.unit.sp
 /** Rename replaces the title, so playback and browsing stay in their existing context. */
 @Composable
 fun InlineSeriesName(name: String, editing: Boolean, draft: String, onChange: (String) -> Unit,
-    onDone: () -> Unit, modifier: Modifier = Modifier) {
+    onRename: () -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
     if (editing) {
         val focus = remember { FocusRequester() }
         val manager = LocalFocusManager.current
         TextField(value = draft, onValueChange = onChange, singleLine = true,
-            modifier = modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Series name" },
+            modifier = modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = uiText("Series name", "Serienamn") },
             textStyle = LocalTextStyle.current.copy(fontSize = 25.sp),
             colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
                 unfocusedContainerColor = Color.Transparent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onDone(); manager.clearFocus() }))
         LaunchedEffect(Unit) { focus.requestFocus() }
-    } else Text(name, fontSize = 25.sp, modifier = modifier, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    } else Text(name, fontSize = 25.sp, modifier = modifier.clickable(
+        role = Role.Button, onClickLabel = uiText("Rename series", "Byt namn på serien"), onClick = onRename), maxLines = 2, overflow = TextOverflow.Ellipsis)
 }

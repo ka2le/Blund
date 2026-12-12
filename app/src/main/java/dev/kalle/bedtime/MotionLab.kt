@@ -34,7 +34,7 @@ data class MotionLabState(
     val lastAction: String? = null,
     val notice: String? = null,
     val filteredAcceleration: Boolean = false,
-    val availability: String = "Connecting to motion controls…",
+    val availability: String = uiText("Connecting to motion controls…", "Ansluter till rörelsestyrning…"),
 )
 
 /** Owned by PlaybackService, so the lab works with the activity closed and the player paused. */
@@ -69,7 +69,7 @@ class MotionLab internal constructor(
     private var startedAt = 0L
     private var lastWakeAcquire = 0L
     private var recordStart: Long? = null
-    private var recordHold = "Hold not measured"
+    private var recordHold = uiText("Hold not measured", "Greppet har inte mätts")
     private val recordedMatches = mutableMapOf<MotionKind, MotionMatch>()
     private val libraryMatches = linkedMapOf<MotionKind, Long>()
     private var released = false
@@ -114,7 +114,7 @@ class MotionLab internal constructor(
 
     fun setTesting(enabled: Boolean) {
         if (enabled && (_state.value.selected !in _state.value.available || engine.player.mediaItemCount == 0)) {
-            _state.value = _state.value.copy(notice = "Open a book/show with an available motion first.")
+            _state.value = _state.value.copy(notice = uiText("Open a book/show with an available motion first.", "Öppna först en bok eller serie med en tillgänglig rörelse."))
             return
         }
         _state.value = _state.value.copy(testing = enabled, ready = false, notice = null)
@@ -155,9 +155,9 @@ class MotionLab internal constructor(
         gravity.reset()
         resetRecognition()
         _state.value = _state.value.copy(sensing = running, available = registered.motions,
-            availability = if (!running) "Sensors could not start · open Motion lab" else _state.value.availability,
+            availability = if (!running) uiText("Sensors could not start · open Motion lab", "Sensorerna kunde inte starta · öppna Rörelselabb") else _state.value.availability,
             filteredAcceleration = !registeredLinear,
-            notice = if (!running) "Motion sensors could not start." else null)
+            notice = if (!running) uiText("Motion sensors could not start.", "Det gick inte att starta rörelsesensorerna.") else null)
         return running
     }
 
@@ -182,25 +182,25 @@ class MotionLab internal constructor(
         if (!appVisible && !inForeground && (current.testing || current.recording)) {
             recordStart = null
             current = current.copy(testing = false, recording = false, settling = false, secondsLeft = 0,
-                notice = "Background test ended. Reopen Blund to test again.")
+                notice = uiText("Background test ended. Reopen Blund to test again.", "Bakgrundstestet har avslutats. Öppna Blund igen för att testa på nytt."))
             _state.value = current
         }
         val normal = rulesConfigured() && inMotionHours() && !labOpen && !current.testing && !current.recording && inForeground &&
             engine.motionEligible
         val configured = settings.state.value
         val availability = when {
-            current.testing -> "Lab test running"
-            current.recording -> "Recording in Motion lab"
-            !configured.enabled -> "Motion controls off"
-            configured.rules.none { it.enabled } -> "No motions enabled"
-            labOpen -> "Paused while Motion lab is open"
-            !inMotionHours() -> "Outside night hours · ${clockTimeLabel(configured.hours.start)}–${clockTimeLabel(configured.hours.end)}"
-            engine.player.mediaItemCount == 0 -> "Open a series to use motion"
-            configured.rules.none { it.enabled && it.motion in current.available } -> "Sensors unavailable · open Motion lab"
-            engine.state.value.problem != null -> "Playback unavailable · open series"
-            !engine.motionEligible -> "Start playback to use motion"
-            !inForeground -> "Motion service inactive · open Motion lab"
-            else -> "Starting motion sensors…"
+            current.testing -> uiText("Lab test running", "Test pågår i labbet")
+            current.recording -> uiText("Recording in Motion lab", "Spelar in i Rörelselabb")
+            !configured.enabled -> uiText("Motion controls off", "Rörelsestyrning av")
+            configured.rules.none { it.enabled } -> uiText("No motions enabled", "Inga rörelser är aktiverade")
+            labOpen -> uiText("Paused while Motion lab is open", "Pausad medan Rörelselabb är öppet")
+            !inMotionHours() -> (if (AppLanguage.swedish) "Utanför nattiden · ${clockTimeLabel(configured.hours.start)}–${clockTimeLabel(configured.hours.end)}" else "Outside night hours · ${clockTimeLabel(configured.hours.start)}–${clockTimeLabel(configured.hours.end)}")
+            engine.player.mediaItemCount == 0 -> uiText("Open a series to use motion", "Öppna en serie för att använda rörelsestyrning")
+            configured.rules.none { it.enabled && it.motion in current.available } -> uiText("Sensors unavailable · open Motion lab", "Sensorer saknas · öppna Rörelselabb")
+            engine.state.value.problem != null -> uiText("Playback unavailable · open series", "Uppspelning är inte tillgänglig · öppna en serie")
+            !engine.motionEligible -> uiText("Start playback to use motion", "Starta uppspelningen för att använda rörelsestyrning")
+            !inForeground -> uiText("Motion service inactive · open Motion lab", "Rörelsetjänsten är inaktiv · öppna Rörelselabb")
+            else -> uiText("Starting motion sensors…", "Startar rörelsesensorer…")
         }
         current = current.copy(availability = availability)
         _state.value = current
@@ -224,7 +224,7 @@ class MotionLab internal constructor(
             .sortedByDescending { it.value }.map { MotionMatch(it.key, 0, 0f, 1f) }
         libraryMatches.clear()
         if (current.testing && (engine.player.mediaItemCount == 0 || current.selected !in current.available)) {
-            _state.value = current.copy(testing = false, ready = false, notice = "Playback or the selected sensor is unavailable.")
+            _state.value = current.copy(testing = false, ready = false, notice = uiText("Playback or the selected sensor is unavailable.", "Uppspelningen eller den valda sensorn är inte tillgänglig."))
             if (!current.recording) stopSensors()
             return
         }
@@ -252,7 +252,7 @@ class MotionLab internal constructor(
         val targets = if (current.testing) listOf(current.selected) else
             settings.state.value.rules.filter { it.enabled && it.motion in current.available }.map { it.motion }
         if (targets.isEmpty()) {
-            _state.value = current.copy(availability = "Sensors unavailable · open Motion lab")
+            _state.value = current.copy(availability = uiText("Sensors unavailable · open Motion lab", "Sensorer saknas · öppna Rörelselabb"))
             stopSensors()
             return
         }
@@ -260,8 +260,8 @@ class MotionLab internal constructor(
         if (!fresh) {
             latch.reset(now)
             _state.value = current.copy(ready = false,
-                availability = "Waiting for sensor data · open Motion lab",
-                notice = if (now - startedAt > 3000) "Waiting for sensor data. Check that phone sensors are enabled." else null)
+                availability = uiText("Waiting for sensor data · open Motion lab", "Väntar på sensordata · öppna Rörelselabb"),
+                notice = if (now - startedAt > 3000) uiText("Waiting for sensor data. Check that phone sensors are enabled.", "Väntar på sensordata. Kontrollera att telefonens sensorer är aktiverade.") else null)
             return
         }
         latch.advance(now)
@@ -274,7 +274,7 @@ class MotionLab internal constructor(
             window.clear()
             libraryMatches.clear()
             if (current.testing) {
-                action = if (engine.player.playWhenReady) "Paused" else "Play requested"
+                action = if (engine.player.playWhenReady) uiText("Paused", "Pausad") else uiText("Play requested", "Uppspelning begärd")
                 engine.togglePlay()
                 triggers++
             } else if (rule != null && feedback.act(rule.action)) {
@@ -284,7 +284,7 @@ class MotionLab internal constructor(
             }
         }
         _state.value = current.copy(ready = latch.armed, triggers = triggers, lastAction = action, notice = null,
-            availability = if (current.testing) "Lab test running" else "Listening for motion",
+            availability = if (current.testing) uiText("Lab test running", "Test pågår i labbet") else uiText("Listening for motion", "Väntar på rörelse"),
             recent = recentMotions(matches.map { it.kind }, current.recent),
             lastMatches = matches.ifEmpty { current.lastMatches })
     }

@@ -11,8 +11,8 @@ android {
         applicationId = "dev.kalle.bedtime"
         minSdk = 28
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.1.2"
         testInstrumentationRunner = "dev.kalle.bedtime.QuietPlaybackInstrumentation"
     }
     buildTypes.getByName("release") { signingConfig = signingConfigs.getByName("debug"); isDebuggable = false }

@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">Blund</string>
     <string name="playback_connection_error">Playback service could not connect. Close and reopen %1$s.</string>
+    <string name="playback_connection_error_sv">Det gick inte att ansluta till spelaren. Stäng och öppna %1$s igen.</string>
 </resources>

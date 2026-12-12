@@ -37,15 +37,15 @@ object NameRecognition {
     private val groupedSeason = Regex("^.+?\\s+(\\d{1,2})\\s+(\\d{1,3})\\s*[-–]\\s*(\\d{1,3})$")
     private val compactEpisode = Regex("(?:^|[ ._-])(\\d{3,4})$")
 
-    fun read(filename: String, folders: List<String>): RecognizedName {
+    fun read(filename: String, folders: List<String>, swedish: Boolean = AppLanguage.swedish): RecognizedName {
         val stem = filename.substringBeforeLast('.').replace('_', ' ')
         chapter.matchEntire(stem)?.let {
-            return RecognizedName(withSuffix("Chapter ${it.groupValues[1].toInt()}", it.groupValues[2]))
+            return RecognizedName(withSuffix((if (swedish) "Kapitel ${it.groupValues[1].toInt()}" else "Chapter ${it.groupValues[1].toInt()}"), it.groupValues[2]))
         }
         explicitEpisode.find(stem)?.let {
             val season = it.groupValues[1].toInt()
             val episode = it.groupValues[2].toInt()
-            return RecognizedName(withSuffix("Episode $episode", it.groupValues[3]), season, episode)
+            return RecognizedName(withSuffix((if (swedish) "Avsnitt $episode" else "Episode $episode"), it.groupValues[3]), season, episode)
         }
         val group = folders.asReversed().firstNotNullOfOrNull { groupedSeason.matchEntire(it) }
         val season = folders.firstNotNullOfOrNull { explicitSeason.matchEntire(it)?.groupValues?.get(1)?.toInt() }
@@ -56,7 +56,7 @@ object NameRecognition {
             val episode = compact % 100
             val matchesRange = group == null || (group.groupValues[1].toInt() == season &&
                 episode in group.groupValues[2].toInt()..group.groupValues[3].toInt())
-            if (episode > 0 && matchesRange) return RecognizedName("Episode $episode", season, episode)
+            if (episode > 0 && matchesRange) return RecognizedName((if (swedish) "Avsnitt $episode" else "Episode $episode"), season, episode)
         }
         return RecognizedName(stem, season)
     }

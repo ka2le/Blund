@@ -35,7 +35,7 @@ class NightMotionService : Service() {
     override fun onCreate() {
         super.onCreate()
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Night motion", NotificationManager.IMPORTANCE_LOW)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, uiText("Night motion", "Rörelsestyrning nattetid"), NotificationManager.IMPORTANCE_LOW)
             .apply { setSound(null, null); enableVibration(false); setShowBadge(false) })
         showNotification()
         app.nightMotionActive = true
@@ -58,8 +58,8 @@ class NightMotionService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_blund_eye).setContentTitle("Night motion")
-            .setContentText(if (hours.start == hours.end) "All day" else "${clockTimeLabel(hours.start)}–${clockTimeLabel(hours.end)}")
+            .setSmallIcon(R.drawable.ic_blund_eye).setContentTitle(uiText("Night motion", "Rörelsestyrning nattetid"))
+            .setContentText(if (hours.start == hours.end) uiText("All day", "Hela dygnet") else "${clockTimeLabel(hours.start)}–${clockTimeLabel(hours.end)}")
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_PUBLIC).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)

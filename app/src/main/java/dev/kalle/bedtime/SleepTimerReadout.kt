@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun SleepTimerReadout(remainingMs: Long, onClick: () -> Unit, label: String? = null) {
     val seconds = (remainingMs + 999) / 1000
-    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Adjust sleep timer", onClick = onClick),
+    Column(Modifier.fillMaxWidth().clickable(onClickLabel = uiText("Adjust sleep timer", "Justera insomningstimern"), onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label ?: "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}",
             modifier = Modifier.height(40.dp), fontSize = 28.sp, lineHeight = 32.sp,
@@ -40,7 +40,7 @@ private fun TimerSticks(remainingMs: Long) {
     BoxWithConstraints(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.Center) {
         val width = maxOf(maxWidth, (count * 12).dp)
         Box(Modifier.horizontalScroll(rememberScrollState())) {
-            Canvas(Modifier.width(width).height(18.dp).semantics { contentDescription = "Each mark is 10 minutes" }) {
+            Canvas(Modifier.width(width).height(18.dp).semantics { contentDescription = uiText("Each mark is 10 minutes", "Varje markering motsvarar 10 minuter") }) {
                 val pitch = 12.dp.toPx()
                 val barWidth = 5.dp.toPx()
                 val fullHeight = 16.dp.toPx()

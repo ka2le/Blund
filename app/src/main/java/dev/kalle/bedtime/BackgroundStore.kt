@@ -31,7 +31,7 @@ class BackgroundStore(private val context: Context) {
             synchronized(this@BackgroundStore) {
                 fun copy(image: PlayerBackground): PlayerBackground {
                     val source = imageFile(image) ?: return image
-                    check(source.isFile) { "The source background is unavailable." }
+                    check(source.isFile) { uiText("The source background is unavailable.", "Bakgrunden du vill kopiera är inte tillgänglig.") }
                     val target = File(directory, "${UUID.randomUUID()}.png")
                     created += target
                     source.copyTo(target)
@@ -73,7 +73,7 @@ class BackgroundStore(private val context: Context) {
         }
         val target = File(directory, "${UUID.randomUUID()}.png")
         try {
-            check(directory.isDirectory || directory.mkdirs()) { "Could not store the image." }
+            check(directory.isDirectory || directory.mkdirs()) { uiText("Could not store the image.", "Det gick inte att spara bilden.") }
             target.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             coroutineContext.ensureActive()
             replaceImage(id, target.name, view)

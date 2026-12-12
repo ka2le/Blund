@@ -66,7 +66,7 @@ fun <T> ReorderableList(entries: List<T>, key: (T) -> String, modifier: Modifier
                 if (changed != entries) onCommit(changed)
                 if (close) editing = false
             } catch (failure: Exception) {
-                error = failure.message ?: "Could not save the order. Try again."
+                error = failure.message ?: uiText("Could not save the order. Try again.", "Det gick inte att spara ordningen. Försök igen.")
             } finally { saving = false }
         }
     }
@@ -123,7 +123,7 @@ fun <T> ReorderableList(entries: List<T>, key: (T) -> String, modifier: Modifier
                         shadowElevation = if (active) 8.dp.toPx() else 0f
                     }.background(if (active) MaterialTheme.colorScheme.surfaceVariant else rowColor)
                     .semantics {
-                        customActions = listOf(-1 to "Move up", 1 to "Move down").map { (delta, label) ->
+                        customActions = listOf(-1 to uiText("Move up", "Flytta upp"), 1 to uiText("Move down", "Flytta ned")).map { (delta, label) ->
                             CustomAccessibilityAction(label) {
                                 val from = draft.indexOfFirst { currentKey(it) == id }
                                 val to = from + delta
@@ -142,10 +142,10 @@ fun <T> ReorderableList(entries: List<T>, key: (T) -> String, modifier: Modifier
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Text("Hold and drag to reorder", fontSize = 13.sp)
+                Text(uiText("Hold and drag to reorder", "Håll ned och dra för att ändra ordningen"), fontSize = 13.sp)
                 IconButton(onClick = { persistMove(close = true) }, enabled = !saving && dragging == null,
                     modifier = Modifier.size(56.dp)) {
-                    GlyphIcon(Glyph.Close, "Finish reordering and save")
+                    GlyphIcon(Glyph.Close, uiText("Finish reordering and save", "Slutför och spara ordningen"))
                 }
                 if (saving) CircularProgressIndicator(Modifier.size(24.dp))
             }

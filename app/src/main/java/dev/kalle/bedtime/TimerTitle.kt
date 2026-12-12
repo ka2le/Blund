@@ -11,7 +11,7 @@ fun timerTitle(settings: SleepSettings?, listenedMs: Long, completedFiles: Int, 
     val prefix = when (settings.mode) {
         SleepMode.OFF -> null
         SleepMode.MINUTES, SleepMode.FIRST, SleepMode.LAST -> time
-        SleepMode.FILES -> "$count ${if (count == 1) "episode" else "episodes"}"
+        SleepMode.FILES -> (if (AppLanguage.swedish) "$count avsnitt" else "$count ${if (count == 1) "episode" else "episodes"}")
     }
     return listOfNotNull(prefix, name).joinToString(" - ")
 }

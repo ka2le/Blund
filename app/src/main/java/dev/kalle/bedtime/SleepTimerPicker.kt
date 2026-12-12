@@ -52,8 +52,8 @@ fun SleepTimerPicker(remainingMs: Long, mode: SleepMode, defaults: SleepSettings
         onTime(pickedSeconds * 1000, timeOnly)
     }
     val saved = when (defaults.mode) {
-        SleepMode.FILES -> "${defaults.files} ep"
-        SleepMode.OFF -> if (defaults.stopAtSectionEnd) "Section" else "Off"
+        SleepMode.FILES -> (if (AppLanguage.swedish) "${defaults.files} avsn." else "${defaults.files} ep")
+        SleepMode.OFF -> if (defaults.stopAtSectionEnd) uiText("Section", "Del") else uiText("Off", "Av")
         else -> "${defaults.minutes}:00"
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -64,7 +64,7 @@ fun SleepTimerPicker(remainingMs: Long, mode: SleepMode, defaults: SleepSettings
             contentAlignment = Alignment.Center) {
             Surface(Modifier.widthIn(max = 400.dp).fillMaxWidth()
                 .pointerInput(Unit) { detectTapGestures {} }
-                .semantics { contentDescription = "Sleep timer picker" },
+                .semantics { contentDescription = uiText("Sleep timer picker", "Välj insomningstid") },
                 shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                 Column(Modifier.padding(20.dp)) {
@@ -83,10 +83,10 @@ fun SleepTimerPicker(remainingMs: Long, mode: SleepMode, defaults: SleepSettings
                             episodeSelected = defaults.mode == SleepMode.FILES && defaults.files == 1
                             wheelReset++
                         }, modifier = Modifier.weight(1.2f).height(52.dp)
-                            .semantics { contentDescription = "Restore saved sleep timer" }, contentPadding = PaddingValues(0.dp)) {
+                            .semantics { contentDescription = uiText("Restore saved sleep timer", "Återställ sparad insomningstimer") }, contentPadding = PaddingValues(0.dp)) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(saved, fontSize = 20.sp, lineHeight = 24.sp)
-                                Text("Saved", fontSize = 11.sp, lineHeight = 14.sp)
+                                Text(uiText("Saved", "Sparad"), fontSize = 11.sp, lineHeight = 14.sp)
                             }
                         }
                         OutlinedButton(onClick = {
@@ -97,10 +97,10 @@ fun SleepTimerPicker(remainingMs: Long, mode: SleepMode, defaults: SleepSettings
                         }
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 20.dp)) {
-                        Text("Minutes", Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 12.sp,
+                        Text(uiText("Minutes", "Minuter"), Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(16.dp))
-                        Text("Seconds", Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 12.sp,
+                        Text(uiText("Seconds", "Sekunder"), Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Box(Modifier.fillMaxWidth().height(200.dp).alpha(if (timeSelected) 1f else 0.55f),
@@ -108,11 +108,11 @@ fun SleepTimerPicker(remainingMs: Long, mode: SleepMode, defaults: SleepSettings
                         Surface(Modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)) {}
                         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                            TimerWheel((pickedSeconds / 60).toInt(), 720, "Minutes", wheelReset,
+                            TimerWheel((pickedSeconds / 60).toInt(), 720, uiText("Minutes", "Minuter"), wheelReset,
                                 Modifier.weight(1f)) { pick(it * 60L + pickedSeconds % 60) }
                             Text(":", Modifier.width(16.dp), textAlign = TextAlign.Center, fontSize = 30.sp,
                                 color = MaterialTheme.colorScheme.primary)
-                            TimerWheel((pickedSeconds % 60).toInt(), 59, "Seconds", wheelReset,
+                            TimerWheel((pickedSeconds % 60).toInt(), 59, uiText("Seconds", "Sekunder"), wheelReset,
                                 Modifier.weight(1f), pad = true) { pick(pickedSeconds / 60 * 60 + it) }
                         }
                     }
@@ -126,7 +126,7 @@ fun SleepTimerPicker(remainingMs: Long, mode: SleepMode, defaults: SleepSettings
                             onFiles(1)
                             timeSelected = false
                             episodeSelected = true
-                        }, label = { Text("1 episode", fontSize = 13.sp) }, modifier = Modifier.weight(1.15f))
+                        }, label = { Text(uiText("1 episode", "1 avsnitt"), fontSize = 13.sp) }, modifier = Modifier.weight(1.15f))
                     }
                 }
             }
@@ -160,11 +160,11 @@ private fun TimerWheel(value: Int, maximum: Int, label: String, reset: Int,
         }.filterNotNull().distinctUntilChanged().collect { select(it) }
     }
     LazyColumn(modifier.height(200.dp).semantics {
-        contentDescription = "Sleep timer ${label.lowercase()} wheel"
+        contentDescription = (if (AppLanguage.swedish) "Insomningstimer, hjul för ${label.lowercase()}" else "Sleep timer ${label.lowercase()} wheel")
         stateDescription = value.toString()
         customActions = listOf(
-            CustomAccessibilityAction("Increase ${label.lowercase()}") { select((value + 1).coerceAtMost(maximum)); true },
-            CustomAccessibilityAction("Decrease ${label.lowercase()}") { select((value - 1).coerceAtLeast(0)); true })
+            CustomAccessibilityAction((if (AppLanguage.swedish) "Öka ${label.lowercase()}" else "Increase ${label.lowercase()}")) { select((value + 1).coerceAtMost(maximum)); true },
+            CustomAccessibilityAction((if (AppLanguage.swedish) "Minska ${label.lowercase()}" else "Decrease ${label.lowercase()}")) { select((value - 1).coerceAtLeast(0)); true })
     }, state = list, contentPadding = PaddingValues(vertical = 80.dp),
         flingBehavior = rememberSnapFlingBehavior(list, snapPosition = SnapPosition.Center)) {
         items(maximum + 1, key = { it }) { number ->

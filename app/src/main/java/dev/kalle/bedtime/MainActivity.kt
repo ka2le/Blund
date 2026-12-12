@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun brightnessError() {
-        Toast.makeText(this, "Could not change phone brightness", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, uiText("Could not change phone brightness", "Det gick inte att ändra skärmens ljusstyrka"), Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -140,10 +140,8 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
     val loadError by library.loadFailure.collectAsStateWithLifecycle()
     val removal by library.removal.collectAsStateWithLifecycle()
     var confirmRebuild by rememberSaveable { mutableStateOf(false) }
-    var sleepFor by remember { mutableStateOf<Show?>(null) }
-    var backgroundForId by rememberSaveable { mutableStateOf<String?>(null) }
-    var editDefaults by remember { mutableStateOf(false) }
-    var settingsError by remember { mutableStateOf<String?>(null) }
+    var settingsTarget by rememberSaveable { mutableStateOf<SettingsTarget?>(null) }
+    var backgroundTarget by rememberSaveable { mutableStateOf<SettingsTarget?>(null) }
     var showMotionLab by rememberSaveable { mutableStateOf(false) }
     var showMotionSettings by rememberSaveable { mutableStateOf(false) }
     var orderFor by remember { mutableStateOf<Show?>(null) }
@@ -156,7 +154,7 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
     DisposableEffect(context, lifecycleOwner) {
         val connection = PlaybackConnection(context) {
             scope.launch { snackbar.showSnackbar(context.getString(
-                R.string.playback_connection_error, context.getString(R.string.app_name))) }
+                if (AppLanguage.swedish) R.string.playback_connection_error_sv else R.string.playback_connection_error, context.getString(R.string.app_name))) }
         }
         val lifecycle = lifecycleOwner.lifecycle
         val observer = LifecycleEventObserver { _, event ->
@@ -187,18 +185,19 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                         library.rename(show.id, text)
                         library.shows.value.find { it.id == show.id }?.let { engine?.refreshShow(it) }
                     } catch (cancel: CancellationException) { throw cancel }
-                    catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Could not rename") }
+                    catch (error: Exception) { snackbar.showSnackbar(error.message ?: uiText("Could not rename", "Det gick inte att byta namn")) }
                 }
-            }, onDone = { if (renameText.isNotBlank()) renaming = false }, modifier = modifier)
+            }, onRename = { beginRename(show) },
+            onDone = { if (renameText.isNotBlank()) renaming = false }, modifier = modifier)
     }
     LaunchedEffect(removal) {
         val removed = removal ?: return@LaunchedEffect
-        val result = snackbar.showSnackbar("Removed ${removed.show.name}", "Undo", withDismissAction = true,
+        val result = snackbar.showSnackbar((if (AppLanguage.swedish) "Tog bort ${removed.show.name}" else "Removed ${removed.show.name}"), uiText("Undo", "Ångra"), withDismissAction = true,
             duration = SnackbarDuration.Long)
         try {
             if (result == SnackbarResult.ActionPerformed) library.undoRemoval(removed)
             else library.finishRemoval(removed)
-        } catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Could not restore series") }
+        } catch (error: Exception) { snackbar.showSnackbar(error.message ?: uiText("Could not restore series", "Det gick inte att återställa serien")) }
     }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -208,9 +207,9 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 val count = library.addTree(uri)
                 library.shows.value.forEach { engine?.refreshShow(it) }
-                snackbar.showSnackbar("Added $count ${if (count == 1) "book/show" else "books/shows"}")
+                snackbar.showSnackbar((if (AppLanguage.swedish) "Antal tillagda böcker eller serier: $count" else "Added $count ${if (count == 1) "book/show" else "books/shows"}"))
             } catch (error: Exception) {
-                snackbar.showSnackbar(error.message ?: "Could not read that folder.")
+                snackbar.showSnackbar(error.message ?: uiText("Could not read that folder.", "Det gick inte att läsa mappen."))
             } finally { busy = false }
         }
     }
@@ -222,12 +221,12 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
             try {
                 require(uri.authority == Uri.parse(id).authority &&
                     DocumentsContract.getTreeDocumentId(uri) == DocumentsContract.getDocumentId(Uri.parse(id))) {
-                    "Choose the original series folder"
+                    uiText("Choose the original series folder", "Välj seriens ursprungliga mapp")
                 }
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 shows.find { it.id == id }?.let { old -> library.refresh(old)?.let { engine?.refreshShow(it) } }
             } catch (cancel: CancellationException) { throw cancel }
-            catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Could not restore folder access") }
+            catch (error: Exception) { snackbar.showSnackbar(error.message ?: uiText("Could not restore folder access", "Det gick inte att återställa åtkomsten till mappen")) }
         }
     }
     val repair: (PlaybackProblem) -> Unit = { issue ->
@@ -266,9 +265,9 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
             FullPlayer(engine!!, playingShow, library, Modifier.padding(padding),
                 onDim = onDim, onRepair = repair,
                 onCollapse = { fullPlayer = false },
-                onSleep = { sleepFor = playingShow }, onSettings = { settingsError = null; sleepFor = playingShow },
-                onBackground = { backgroundForId = playingShow.id },
-                onRename = { beginRename(playingShow) }, seriesTitle = seriesTitle)
+                onSleep = { settingsTarget = SettingsTarget(playingShow.id, BackgroundView.PLAYER, true) },
+                onSettings = { settingsTarget = SettingsTarget(playingShow.id, BackgroundView.PLAYER) },
+                seriesTitle = seriesTitle)
         } else Box(Modifier.fillMaxSize()) {
             if (selected != null) {
                 val backgrounds by library.backgrounds.settings.collectAsStateWithLifecycle()
@@ -279,7 +278,7 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    if (selected != null) GlyphButton(Glyph.Back, "Library") { selectedId = null }
+                    if (selected != null) GlyphButton(Glyph.Back, uiText("Library", "Bibliotek")) { selectedId = null }
                     else Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.6875.dp))) {
                         // Crop the adaptive layers to their central 72dp, matching the launcher artwork.
                         Image(painterResource(R.drawable.ic_blund_background), contentDescription = null,
@@ -289,10 +288,9 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                             modifier = Modifier.matchParentSize().scale(1.5f))
                     }
                     Row {
-                        if (selected == null && loadError == null) GlyphButton(Glyph.Add, "Add a series", !busy) { folderPicker.launch(null) }
-                        GlyphButton(Glyph.Settings, "Settings") {
-                            settingsError = null
-                            if (selected != null) sleepFor = selected else editDefaults = true
+                        if (selected == null && loadError == null) GlyphButton(Glyph.Add, uiText("Add a series", "Lägg till en serie"), !busy) { folderPicker.launch(null) }
+                        GlyphButton(Glyph.Settings, uiText("Settings", "Inställningar")) {
+                            settingsTarget = SettingsTarget(selected?.id)
                         }
                     }
                 }
@@ -305,13 +303,13 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                                 TextButton(enabled = !busy, onClick = { scope.launch {
                                     busy = true
                                     try { library.retryLoad() } finally { busy = false }
-                                } }) { Text("Retry") }
-                                TextButton(enabled = !busy, onClick = { confirmRebuild = true }) { Text("Rebuild…") }
+                                } }) { Text(uiText("Retry", "Försök igen")) }
+                                TextButton(enabled = !busy, onClick = { confirmRebuild = true }) { Text(uiText("Rebuild…", "Bygg om…")) }
                             }
                         }
                     } else if (shows.isEmpty()) {
                         Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center) {
-                            Button(onClick = { folderPicker.launch(null) }, enabled = !busy) { Text("Choose a folder") }
+                            Button(onClick = { folderPicker.launch(null) }, enabled = !busy) { Text(uiText("Choose a folder", "Välj en mapp")) }
                         }
                     } else ReorderableList(shows, key = { it.id }, listState = libraryListState,
                         modifier = Modifier.weight(1f), commitScope = library.editScope,
@@ -325,13 +323,13 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                                 Text(show.name, fontSize = 21.sp, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(5.dp))
                                 Text(if (saved >= 0) "${saved + 1} / ${show.tracks.size} · ${show.tracks[saved].title}"
-                                    else "${show.tracks.size} files", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    else (if (AppLanguage.swedish) "${show.tracks.size} ${if (show.tracks.size == 1) "fil" else "filer"}" else "${show.tracks.size} files"), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             FilledIconButton(onClick = { engine?.playShow(show); fullPlayer = true },
                                 enabled = !reordering && engine != null && show.tracks.isNotEmpty(),
                                 modifier = Modifier.padding(start = 12.dp).size(56.dp)) {
-                                GlyphIcon(Glyph.Play, "Play ${show.name}", Modifier.size(30.dp))
+                                GlyphIcon(Glyph.Play, (if (AppLanguage.swedish) "Spela upp ${show.name}" else "Play ${show.name}"), Modifier.size(30.dp))
                             }
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
@@ -340,17 +338,15 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                     browseState.SaveableStateProvider(selected.id) {
                         ShowContents(selected, library, engine, Modifier.weight(1f), seriesTitle = seriesTitle,
                             onPlay = { index -> engine?.playShow(selected, index); fullPlayer = true },
-                            onRename = { beginRename(selected) },
                             onOrder = { orderError = null; orderFor = selected },
-                            onBackground = { backgroundForId = selected.id },
-                            onSleep = { sleepFor = selected }, onReset = { confirmReset = selected },
+                            onSleep = { settingsTarget = SettingsTarget(selected.id, expandTimer = true) }, onReset = { confirmReset = selected },
                             onRefresh = { scope.launch {
                                 busy = true
                                 try {
                                     library.refresh(selected)
                                     library.shows.value.find { it.id == selected.id }?.let { engine?.refreshShow(it) }
-                                    snackbar.showSnackbar("Folder refreshed")
-                                } catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Refresh failed") }
+                                    snackbar.showSnackbar(uiText("Folder refreshed", "Mappen har uppdaterats"))
+                                } catch (error: Exception) { snackbar.showSnackbar(error.message ?: uiText("Refresh failed", "Uppdateringen misslyckades")) }
                                 finally { busy = false }
                             } },
                             onRemove = { scope.launch {
@@ -362,7 +358,7 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                                     engine?.clearShow(selected.id)
                                     library.remove(selected.id)
                                     selectedId = null
-                                } catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Could not update the library") }
+                                } catch (error: Exception) { snackbar.showSnackbar(error.message ?: uiText("Could not update the library", "Det gick inte att uppdatera biblioteket")) }
                             } },
                             onShare = {
                                 val listing = buildString {
@@ -372,7 +368,7 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, listing)
-                                }, "Share folder names"))
+                                }, uiText("Share folder names", "Dela mappnamn")))
                         })
                     }
                 }
@@ -384,21 +380,16 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
         }
     }
 
-    shows.find { it.id == backgroundForId }?.let { show ->
-        BackgroundSettingsDialog(show, library.backgrounds, onDismiss = { backgroundForId = null },
-            initialView = if (fullPlayer) BackgroundView.PLAYER else BackgroundView.LIST)
-    }
-
     if (confirmRebuild) {
-        AlertDialog(onDismissRequest = { if (!busy) confirmRebuild = false }, title = { Text("Rebuild library?") },
-            text = { Text("Keep a copy of the unreadable index, then start an empty library. Re-add folders afterward. Names and ordering will remain in the protected copy.") },
+        AlertDialog(onDismissRequest = { if (!busy) confirmRebuild = false }, title = { Text(uiText("Rebuild library?", "Bygga om biblioteket?")) },
+            text = { Text(uiText("Keep a copy of the unreadable index, then start an empty library. Re-add folders afterward. Names and ordering will remain in the protected copy.", "En kopia av det oläsbara registret sparas innan ett tomt bibliotek skapas. Lägg till mapparna igen efteråt. Namn och ordning finns kvar i den skyddade kopian.")) },
             confirmButton = { TextButton(enabled = !busy, onClick = { scope.launch {
                 busy = true
                 try { library.rebuild(); confirmRebuild = false }
-                catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Could not protect the index") }
+                catch (error: Exception) { snackbar.showSnackbar(error.message ?: uiText("Could not protect the index", "Det gick inte att skydda registret")) }
                 finally { busy = false }
-            } }) { Text("Protect copy & rebuild") } },
-            dismissButton = { TextButton(enabled = !busy, onClick = { confirmRebuild = false }) { Text("Cancel") } })
+            } }) { Text(uiText("Protect copy & rebuild", "Skydda kopian och bygg om")) } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { confirmRebuild = false }) { Text(uiText("Cancel", "Avbryt")) } })
     }
 
     orderFor?.let { show ->
@@ -411,31 +402,57 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                     library.shows.value.find { it.id == show.id }?.let { engine?.refreshShow(it) }
                     orderFor = null
                 } catch (error: Exception) {
-                    orderError = error.message ?: "Could not save the order"
+                    orderError = error.message ?: uiText("Could not save the order", "Det gick inte att spara ordningen")
                 } finally { busy = false }
             } })
     }
 
-    if (editDefaults || sleepFor != null) {
-        val show = sleepFor
-        SeriesSettingsDialog(library, show, busy, settingsError,
-            onMotion = { showMotionSettings = true },
-            onBackground = show?.let { { backgroundForId = it.id } },
-            onDismiss = { editDefaults = false; sleepFor = null; settingsError = null },
-            onCancelTimer = if (show != null && playback.showId == show.id && playback.timerActive) ({
-                engine?.cancelTimer()
-                sleepFor = null
-            }) else null,
-            onSave = { settings, audio, copySource -> scope.launch {
-                busy = true
-                settingsError = null
-                try {
-                    applySavedSettings(library, engine, show?.id, settings, audio, copySource)
-                    editDefaults = false; sleepFor = null
-                } catch (error: Exception) {
-                    settingsError = error.message ?: "Could not save settings"
-                } finally { busy = false }
-            } })
+    settingsTarget?.let { origin ->
+        // The player can change while a form is open. Capture its id only at entry.
+        var shortcut by rememberSaveable { mutableStateOf<SettingsTarget?>(null) }
+        val target = shortcut ?: origin
+        val show = shows.find { it.id == target.id }
+        val drafts = rememberSaveableStateHolder()
+        val close: () -> Unit = {
+            if (shortcut != null) {
+                drafts.removeState(target)
+                shortcut = null
+            } else settingsTarget = null
+        }
+        if (target.id != null && show == null) {
+            LaunchedEffect(target) { close() }
+        } else drafts.SaveableStateProvider(target) {
+            var error by rememberSaveable { mutableStateOf<String?>(null) }
+            val current = show != null && playback.showId == show.id
+            SeriesSettingsDialog(library, show, busy, error, target.expandTimer,
+                player = playingShow, playing = playback.playing,
+                onPlayer = if (shortcut == null) ({ id -> shortcut = SettingsTarget(id, BackgroundView.PLAYER) }) else null,
+                onMotion = { showMotionSettings = true },
+                onBackground = { backgroundTarget = target },
+                onDismiss = close,
+                onCancelTimer = if (current && playback.timerActive) ({
+                    if (engine?.state?.value?.showId == target.id) engine?.cancelTimer()
+                    close()
+                }) else null,
+                onSave = { settings, audio, copySource -> scope.launch {
+                    busy = true
+                    error = null
+                    try {
+                        applySavedSettings(library, engine, target.id, settings, audio, copySource)
+                        close()
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (failure: Exception) {
+                        error = failure.message ?: uiText("Could not save settings", "Det gick inte att spara inställningarna")
+                    } finally { busy = false }
+                } })
+        }
+    }
+
+    backgroundTarget?.let { target ->
+        shows.find { it.id == target.id }?.let { show ->
+            BackgroundSettingsDialog(show, library.backgrounds, onDismiss = { backgroundTarget = null },
+                initialView = target.view)
+        }
     }
 
     if (showMotionSettings) {
@@ -447,18 +464,18 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
         MotionLabDialog(motionLab!!, engine!!, onDismiss = { showMotionLab = false })
     } else if (showMotionLab) {
         AlertDialog(onDismissRequest = { showMotionLab = false },
-            title = { Text("Motion lab") },
-            text = { Text("Connecting to playback…") },
-            confirmButton = { TextButton(onClick = { showMotionLab = false }) { Text("Close") } })
+            title = { Text(uiText("Motion lab", "Rörelselabb")) },
+            text = { Text(uiText("Connecting to playback…", "Ansluter till spelaren…")) },
+            confirmButton = { TextButton(onClick = { showMotionLab = false }) { Text(uiText("Close", "Stäng")) } })
     }
 
     confirmReset?.let { show ->
-        AlertDialog(onDismissRequest = { confirmReset = null }, title = { Text("Start ${show.name} over?") },
-            text = { Text("Reset this book/show to its first file and begin playing. Your sleep settings stay saved.") },
+        AlertDialog(onDismissRequest = { confirmReset = null }, title = { Text((if (AppLanguage.swedish) "Börja om med ${show.name}?" else "Start ${show.name} over?")) },
+            text = { Text(uiText("Reset this book/show to its first file and begin playing. Your sleep settings stay saved.", "Börja spela boken eller serien från den första filen. Inställningarna för insomningstimern sparas.")) },
             confirmButton = { TextButton(onClick = {
                 engine?.playShow(show, startOver = true); fullPlayer = true; confirmReset = null
-            }) { Text("Start over") } },
-            dismissButton = { TextButton(onClick = { confirmReset = null }) { Text("Cancel") } })
+            }) { Text(uiText("Start over", "Börja om")) } },
+            dismissButton = { TextButton(onClick = { confirmReset = null }) { Text(uiText("Cancel", "Avbryt")) } })
     }
 }
 
@@ -467,7 +484,7 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
 private fun ShowContents(show: Show, library: Library, engine: PlaybackEngine?, modifier: Modifier,
     seriesTitle: @Composable (Show, Modifier) -> Unit,
     onSleep: () -> Unit, onReset: () -> Unit, onRefresh: () -> Unit, onRemove: () -> Unit, onShare: () -> Unit,
-    onOrder: () -> Unit, onRename: () -> Unit, onBackground: () -> Unit, onPlay: (Int?) -> Unit) {
+    onOrder: () -> Unit, onPlay: (Int?) -> Unit) {
     val playback by (engine?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(PlaybackState()) })
         .collectAsStateWithLifecycle()
     val saved = library.progress(show.id)
@@ -485,25 +502,23 @@ private fun ShowContents(show: Show, library: Library, engine: PlaybackEngine?, 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             seriesTitle(show, Modifier.weight(1f).padding(vertical = 8.dp))
             Box {
-                GlyphButton(Glyph.More, "Series options") { menu = true }
+                GlyphButton(Glyph.More, uiText("Series options", "Seriealternativ")) { menu = true }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onRename() })
-                    DropdownMenuItem(text = { Text("Backgrounds") }, onClick = { menu = false; onBackground() })
-                    DropdownMenuItem(text = { Text("Refresh files") }, onClick = { menu = false; onRefresh() })
-                    DropdownMenuItem(text = { Text("Edit order") }, onClick = { menu = false; onOrder() })
-                    DropdownMenuItem(text = { Text("Share folder names") }, onClick = { menu = false; onShare() })
-                    DropdownMenuItem(text = { Text("Start over") }, enabled = engine != null,
+                    DropdownMenuItem(text = { Text(uiText("Refresh files", "Uppdatera filer")) }, onClick = { menu = false; onRefresh() })
+                    DropdownMenuItem(text = { Text(uiText("Edit order", "Ändra ordning")) }, onClick = { menu = false; onOrder() })
+                    DropdownMenuItem(text = { Text(uiText("Share folder names", "Dela mappnamn")) }, onClick = { menu = false; onShare() })
+                    DropdownMenuItem(text = { Text(uiText("Start over", "Börja om")) }, enabled = engine != null,
                         onClick = { menu = false; onReset() })
-                    DropdownMenuItem(text = { Text("Remove from library") }, onClick = { menu = false; onRemove() })
+                    DropdownMenuItem(text = { Text(uiText("Remove from library", "Ta bort från biblioteket")) }, onClick = { menu = false; onRemove() })
                 }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlyphButton(Glyph.Sleep, "Sleep timer", onClick = onSleep)
+            GlyphButton(Glyph.Sleep, uiText("Sleep timer", "Insomningstimer"), onClick = onSleep)
             IconToggleButton(checked = labels, onCheckedChange = { labels = it }) {
-                GlyphIcon(Glyph.Tag, "Folder labels")
+                GlyphIcon(Glyph.Tag, uiText("Folder labels", "Mappnamn"))
             }
-            GlyphButton(Glyph.Locate, "Current episode") {
+            GlyphButton(Glyph.Locate, uiText("Current episode", "Aktuellt avsnitt")) {
                 scope.launch {
                     if (show.tracks.isNotEmpty()) listState.scrollToItem(current)
                 }
@@ -537,7 +552,7 @@ private fun ShowContents(show: Show, library: Library, engine: PlaybackEngine?, 
                 modifier = Modifier.widthIn(min = 200.dp).height(72.dp)) {
                 GlyphIcon(Glyph.Play, null, Modifier.size(36.dp))
                 Spacer(Modifier.width(12.dp))
-                Text("Resume", fontSize = 20.sp)
+                Text(uiText("Resume", "Fortsätt"), fontSize = 20.sp)
             }
         }
     }

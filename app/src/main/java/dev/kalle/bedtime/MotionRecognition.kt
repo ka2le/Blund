@@ -5,7 +5,7 @@ import kotlin.math.exp
 import kotlin.math.sqrt
 
 /** Phone axes are fixed to the hardware; rotating the phone never rotates these labels. */
-enum class MotionKind(val label: String, val hint: String, val rotation: Boolean, val axis: Int,
+enum class MotionKind(private val labelEn: String, private val hintEn: String, val rotation: Boolean, val axis: Int,
     val library: Boolean = false) {
     LIB_SHAKE("Shake", "Shake the phone, then let it settle.", false, 0, true),
     LIB_CHOP("Chop", "Make a sharp diagonal chopping movement, then stop.", false, 0, true),
@@ -25,11 +25,16 @@ enum class MotionKind(val label: String, val hint: String, val rotation: Boolean
     TWIST("Long-axis twist", "Turn the left and right edges alternately toward you.", true, 1),
     SHAKE_SIDEWAYS("Sideways shake", "Slide the whole phone between its left and right edges.", false, 0),
     SHAKE_LENGTHWISE("Lengthwise shake", "Move the whole phone between its charging and camera ends.", false, 1),
-    SHAKE_DEPTH("Toward–away shake", "Move the whole phone perpendicular to its screen.", false, 2),
+    SHAKE_DEPTH("Toward–away shake", "Move the whole phone perpendicular to its screen.", false, 2);
+
+    val label: String get() = enumText(labelEn)
+    val hint: String get() = enumText(hintEn)
 }
 
-enum class MotionSensitivity(val label: String, val thresholdScale: Float) {
-    GENTLE("Gentle", 0.65f), NORMAL("Normal", 1f), FIRM("Firm", 1.4f)
+enum class MotionSensitivity(private val labelEn: String, val thresholdScale: Float) {
+    GENTLE("Gentle", 0.65f), NORMAL("Normal", 1f), FIRM("Firm", 1.4f);
+
+    val label: String get() = enumText(labelEn)
 }
 
 data class MotionVector(val x: Float, val y: Float, val z: Float) {
@@ -71,10 +76,10 @@ class MotionGravityFilter {
 }
 
 fun motionHold(gravity: MotionVector?): String = when {
-    gravity == null || gravity.magnitude !in 7f..12f -> "Hold not measured"
-    abs(gravity.z) > gravity.magnitude * 0.75f -> if (gravity.z > 0) "Screen facing up" else "Screen facing down"
-    abs(gravity.y) > abs(gravity.x) -> if (gravity.y > 0) "Camera end up" else "Camera end down"
-    else -> "Held on its side"
+    gravity == null || gravity.magnitude !in 7f..12f -> uiText("Hold not measured", "Greppet har inte mätts")
+    abs(gravity.z) > gravity.magnitude * 0.75f -> if (gravity.z > 0) uiText("Screen facing up", "Skärmen uppåt") else uiText("Screen facing down", "Skärmen nedåt")
+    abs(gravity.y) > abs(gravity.x) -> if (gravity.y > 0) uiText("Camera end up", "Kameraänden uppåt") else uiText("Camera end down", "Kameraänden nedåt")
+    else -> uiText("Held on its side", "På högkant")
 }
 
 /** A repeatable gesture needs three substantial alternating strokes, not a pickup or one turn. */

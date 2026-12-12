@@ -6,19 +6,24 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class MotionAction(val label: String, val detail: String) {
+enum class MotionAction(private val labelEn: String, private val detailEn: String) {
     EXTEND_PLAY("Extend/Play", "Extend timer · Resume after timer expiry"),
     PAUSE("Pause", "Pause with motion"),
     RESUME("Resume", "Only after a motion pause"),
     VOLUME_UP("Volume up", "One media-volume step"),
     VOLUME_DOWN("Volume down", "One media-volume step"),
     NEXT("Next", "Next episode"),
-    PREVIOUS("Previous", "Restart or previous episode"),
+    PREVIOUS("Previous", "Restart or previous episode");
+
+    val label: String get() = enumText(labelEn)
+    val detail: String get() = enumText(detailEn)
 }
 
-enum class MotionConfirmation(val label: String) {
+enum class MotionConfirmation(private val labelEn: String) {
     TINY("Tiny pulse"), DOUBLE("Double pulse"), LONG("Long pulse"),
-    MUTE("Mute for 0.5 s"), NONE("None"),
+    MUTE("Mute for 0.5 s"), NONE("None");
+
+    val label: String get() = enumText(labelEn)
 }
 
 data class MotionRule(

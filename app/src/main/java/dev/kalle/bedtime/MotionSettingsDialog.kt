@@ -37,80 +37,51 @@ fun MotionSettingsDialog(store: MotionSettingsStore, lab: MotionLab?, onLab: () 
     val canAdd = settings.rules.size < MotionKind.entries.size
     val context = LocalContext.current
 
-    MotionPage("Motion controls", onDismiss) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            MotionMark(Modifier.size(64.dp))
-            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                Text(if (!settings.enabled) "Motion controls off" else if (lab == null) "Connecting to motion controls…"
-                    else labState.availability, fontSize = 18.sp,
-                    fontWeight = FontWeight.Medium)
-                Text("All books & shows", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(checked = settings.enabled, onCheckedChange = { store.update(settings.copy(enabled = it)) },
-                modifier = Modifier.semantics { contentDescription = "Motion controls enabled" })
+    MotionPage(uiText("Motion controls", "Rörelsestyrning"), onDismiss) {
+        SettingsSwitch(uiText("All books & shows", "Alla böcker och serier"), settings.enabled, enabled = true,
+            value = labState.availability.takeIf { settings.enabled && !labState.testing },
+            modifier = Modifier.semantics { contentDescription = uiText("Motion controls for all books & shows", "Rörelsestyrning för alla böcker och serier") }) {
+            store.update(settings.copy(enabled = it))
         }
+        Spacer(Modifier.height(12.dp))
         if (labState.testing) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Lab play/pause test is running", Modifier.weight(1f), fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.primary)
-                TextButton(onClick = { lab?.setTesting(false) }) { Text("Stop test") }
-            }
-        }
-        if (settings.rules.isEmpty()) {
-            Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), shape = RoundedCornerShape(24.dp)) {
-                Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("A motion. An action.", fontSize = 21.sp, fontWeight = FontWeight.Medium)
-                    Text("Add your first shortcut below.", Modifier.padding(top = 6.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                }
+            FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically) {
+                Text(labState.availability, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                TextButton(onClick = { lab?.setTesting(false) }) { Text(uiText("Stop play/pause test", "Stoppa test av uppspelning och paus")) }
             }
         }
         settings.rules.forEach { rule ->
-            Surface(onClick = { original = rule; editing = true }, shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (settings.enabled && rule.enabled) 0.7f else 0.3f),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                Column(Modifier.padding(18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MotionMark(Modifier.size(42.dp))
-                        Text(rule.motion.label, Modifier.weight(1f).padding(start = 12.dp), fontSize = 17.sp,
-                            fontWeight = FontWeight.Medium)
-                        Switch(checked = rule.enabled,
-                            onCheckedChange = { store.save(rule.motion, rule.copy(enabled = it)) },
-                            modifier = Modifier.semantics { contentDescription = "${rule.motion.label} enabled" })
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), shape = RoundedCornerShape(12.dp)) {
-                            Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                                GlyphIcon(actionGlyph(rule.action), null, Modifier.size(19.dp))
-                                Text(rule.action.label, Modifier.padding(start = 8.dp), fontWeight = FontWeight.Medium)
-                            }
-                        }
-                        Spacer(Modifier.weight(1f))
-                        ConfirmationMark(rule.confirmation)
-                        Text(rule.confirmation.label, Modifier.padding(start = 6.dp), fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clickable(onClickLabel = uiText("Edit motion", "Redigera rörelse")) { original = rule; editing = true }
+                    .padding(end = 12.dp, top = 8.dp, bottom = 8.dp)) {
+                    Text(rule.motion.label, style = MaterialTheme.typography.titleMedium)
+                    Text("${rule.action.label} · ${rule.confirmation.label}", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (lab != null && rule.motion !in labState.available)
-                        Text("Sensor unavailable", Modifier.padding(top = 8.dp), fontSize = 12.sp,
+                        Text(uiText("Sensor unavailable", "Sensorn är inte tillgänglig"), Modifier.padding(top = 8.dp), fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.error)
                 }
+                Switch(checked = rule.enabled, colors = settingsSwitchColors(),
+                    onCheckedChange = { store.save(rule.motion, rule.copy(enabled = it)) },
+                    modifier = Modifier.semantics { contentDescription = (if (AppLanguage.swedish) "${rule.motion.label} aktiverad" else "${rule.motion.label} enabled") })
             }
         }
         FilledTonalButton(onClick = { original = null; editing = true }, enabled = canAdd,
             modifier = Modifier.fillMaxWidth().height(58.dp).padding(top = 2.dp)) {
             GlyphIcon(Glyph.Add, null)
-            Text("Add motion", Modifier.padding(start = 10.dp))
+            Text(uiText("Add motion", "Lägg till rörelse"), Modifier.padding(start = 10.dp))
         }
-        Text("Motion strength", Modifier.padding(top = 24.dp), fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(uiText("Motion strength", "Rörelsestyrka"), Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleMedium)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MotionSensitivity.entries.forEach { value ->
                 FilterChip(selected = settings.sensitivity == value, onClick = { store.update(settings.copy(sensitivity = value)) },
-                    label = { Text(value.label) }, modifier = Modifier.weight(1f))
+                    label = { Text(value.label) })
             }
         }
-        Text("Night hours", Modifier.padding(top = 20.dp), fontSize = 16.sp, fontWeight = FontWeight.Medium)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(if (settings.hours.start == settings.hours.end) uiText("Night hours · All day", "Nattid · hela dygnet") else uiText("Night hours", "Nattid"),
+            Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleMedium)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(true, false).forEach { start ->
                 val minute = if (start) settings.hours.start else settings.hours.end
                 OutlinedButton(onClick = {
@@ -119,30 +90,13 @@ fun MotionSettingsDialog(store: MotionSettingsStore, lab: MotionLab?, onLab: () 
                         store.update(latest.copy(hours = if (start) latest.hours.copy(start = hour * 60 + minutes)
                             else latest.hours.copy(end = hour * 60 + minutes)))
                     }, minute / 60, minute % 60, true).show()
-                }, modifier = Modifier.weight(1f)) {
-                    Text("${if (start) "From" else "Until"} ${clockTimeLabel(minute)}")
+                }) {
+                    Text("${if (start) uiText("From", "Från") else uiText("Until", "Till")} ${clockTimeLabel(minute)}")
                 }
             }
         }
-        Text(if (settings.hours.start == settings.hours.end) "All day · all books & shows"
-            else "Only these hours · all books & shows", fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("Stays ready after the sleep timer pauses playback.", Modifier.padding(top = 6.dp),
-            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        HorizontalDivider(Modifier.padding(top = 26.dp, bottom = 16.dp))
-        Surface(onClick = onLab, shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
-            color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlyphIcon(Glyph.Locate, null, Modifier.size(26.dp))
-                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                    Text("Motion lab", fontWeight = FontWeight.Medium)
-                    Text("Record, recognize & test play/pause", fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text("›", fontSize = 28.sp)
-            }
-        }
+        HorizontalDivider(Modifier.padding(top = 20.dp, bottom = 8.dp))
+        SettingsRow(Glyph.Locate, uiText("Motion lab", "Rörelselabb"), true, inset = 0.dp, action = onLab)
     }
     if (editing) MotionRuleEditor(original, settings.rules, labState, lab,
         onDismiss = { editing = false },
@@ -157,7 +111,7 @@ private fun MotionPage(title: String, onDismiss: () -> Unit, bottom: (@Composabl
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GlyphButton(Glyph.Back, "Back from $title", onClick = onDismiss)
+                    GlyphButton(Glyph.Back, (if (AppLanguage.swedish) "Tillbaka från $title" else "Back from $title"), onClick = onDismiss)
                     Text(title, fontSize = 22.sp, fontWeight = FontWeight.Medium)
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 20.dp),
@@ -180,12 +134,12 @@ private fun MotionRuleEditor(original: MotionRule?, rules: List<MotionRule>, lab
     var confirmation by remember { mutableStateOf(initial.confirmation) }
     var choosingMotion by remember { mutableStateOf(false) }
     var choosingConfirmation by remember { mutableStateOf(false) }
-    MotionPage(if (original == null) "Add motion" else "Edit motion", onDismiss, bottom = {
+    MotionPage(if (original == null) uiText("Add motion", "Lägg till rörelse") else uiText("Edit motion", "Redigera rörelse"), onDismiss, bottom = {
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
             Button(onClick = { onSave(MotionRule(motion, action, confirmation, original?.enabled ?: true)) },
-                modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(if (original == null) "Add motion" else "Save motion") }
+                modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(if (original == null) uiText("Add motion", "Lägg till rörelse") else uiText("Save motion", "Spara rörelse")) }
             if (onRemove != null) TextButton(onClick = onRemove, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text("Remove motion", color = MaterialTheme.colorScheme.error)
+                Text(uiText("Remove motion", "Ta bort rörelse"), color = MaterialTheme.colorScheme.error)
             }
         }
     }) {
@@ -195,16 +149,16 @@ private fun MotionRuleEditor(original: MotionRule?, rules: List<MotionRule>, lab
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     MotionMark(Modifier.size(60.dp))
                     Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                        Text("WHEN I DO", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text(uiText("WHEN I DO", "NÄR JAG GÖR"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                         Text(motion.label, fontSize = 20.sp, fontWeight = FontWeight.Medium)
                     }
-                    GlyphIcon(Glyph.Down, "Choose motion")
+                    GlyphIcon(Glyph.Down, uiText("Choose motion", "Välj rörelse"))
                 }
                 Text(motion.hint, Modifier.padding(top = 14.dp), fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Text("DO THIS", Modifier.padding(top = 26.dp, bottom = 10.dp), fontSize = 11.sp,
+        Text(uiText("DO THIS", "GÖR SÅ HÄR"), Modifier.padding(top = 26.dp, bottom = 10.dp), fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         ActionTile(MotionAction.EXTEND_PLAY, action == MotionAction.EXTEND_PLAY, Modifier.fillMaxWidth()) { action = MotionAction.EXTEND_PLAY }
         MotionAction.entries.drop(1).chunked(2).forEach { row ->
@@ -213,7 +167,7 @@ private fun MotionRuleEditor(original: MotionRule?, rules: List<MotionRule>, lab
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 24.dp))
-        Text("CONFIRM WITH", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(uiText("CONFIRM WITH", "BEKRÄFTA MED"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 OutlinedButton(onClick = { choosingConfirmation = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
@@ -230,28 +184,26 @@ private fun MotionRuleEditor(original: MotionRule?, rules: List<MotionRule>, lab
                 }
             }
             IconButton(onClick = { lab?.previewConfirmation(confirmation) }, enabled = lab != null && confirmation != MotionConfirmation.NONE,
-                modifier = Modifier.padding(start = 8.dp)) { GlyphIcon(Glyph.Play, "Preview confirmation") }
+                modifier = Modifier.padding(start = 8.dp)) { GlyphIcon(Glyph.Play, uiText("Preview confirmation", "Förhandsvisa bekräftelsen")) }
         }
     }
-    if (choosingMotion) AlertDialog(onDismissRequest = { choosingMotion = false }, title = { Text("Choose motion") },
+    if (choosingMotion) AlertDialog(onDismissRequest = { choosingMotion = false }, title = { Text(uiText("Choose motion", "Välj rörelse")) },
         text = {
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
                 motionChoices(labState.recent).forEach { option ->
                     val available = option !in used && (lab == null || option in labState.available)
-                    Row(Modifier.fillMaxWidth().clickable(enabled = available) { motion = option; choosingMotion = false }
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = available) { motion = option; choosingMotion = false }
                         .padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(option.label, color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(when { option in used -> "Already added"
-                                !available -> "Sensor unavailable"
-                                option.library -> "Sensey"
-                                else -> "Directional motion" }, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (!available) Text(if (option in used) uiText("Already added", "Redan tillagd") else uiText("Sensor unavailable", "Sensorn är inte tillgänglig"),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (option == motion) Text("✓", color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
-        }, confirmButton = { TextButton(onClick = { choosingMotion = false }) { Text("Close") } })
+        }, confirmButton = { TextButton(onClick = { choosingMotion = false }) { Text(uiText("Close", "Stäng")) } })
 }
 
 private fun actionGlyph(action: MotionAction) = when (action) {

@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -78,11 +77,17 @@ fun BackgroundSettingsDialog(show: Show, store: BackgroundStore, onDismiss: () -
             busy = true
             error = null
             try { store.importImage(show.id, uri, BackgroundView.valueOf(pickingView)) }
-            catch (_: Exception) { error = "Could not open this image. Try another." }
+            catch (_: Exception) { error = uiText("Could not open this image. Try another.", "Det gick inte att öppna bilden. Prova en annan.") }
             finally { busy = false }
         }
     }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text("Backgrounds") },
+    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = {
+        Column {
+            Text(uiText("Backgrounds", "Bakgrunder"), style = MaterialTheme.typography.titleLarge)
+            Text(show.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    },
         text = {
             Column {
                 @Suppress("DEPRECATION")
@@ -90,13 +95,13 @@ fun BackgroundSettingsDialog(show: Show, store: BackgroundStore, onDismiss: () -
                     BackgroundView.entries.forEach { target ->
                         Tab(selected = view == target, enabled = !busy,
                             onClick = { viewName = target.name; error = null },
-                            text = { Text(if (target == BackgroundView.PLAYER) "Player" else "List") })
+                            text = { Text(if (target == BackgroundView.PLAYER) uiText("Player", "Spelare") else uiText("List", "Lista")) })
                     }
                 }
                 Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                    BackgroundCheck("Show background", settings.enabled, !busy) { update(settings.copy(enabled = it)) }
+                    SettingsSwitch(uiText("Show background", "Visa bakgrund"), settings.enabled, !busy) { update(settings.copy(enabled = it)) }
                     if (view == BackgroundView.LIST) {
-                        BackgroundCheck("Same as player", backgrounds.sameAsPlayer, !busy) {
+                        SettingsSwitch(uiText("Same as player", "Samma som i spelaren"), backgrounds.sameAsPlayer, !busy) {
                             store.update(show.id, backgrounds.copy(sameAsPlayer = it))
                         }
                     }
@@ -125,20 +130,20 @@ fun BackgroundSettingsDialog(show: Show, store: BackgroundStore, onDismiss: () -
                         }
                     }
                     if (shared) {
-                        Text("20% fainter", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (backgrounds.player.image != null) Text(uiText("20% fainter", "20 % svagare"), color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall)
                         if (backgrounds.player.image == null) TextButton(enabled = !busy, onClick = { viewName = BackgroundView.PLAYER.name }) {
-                            Text("Choose player image")
+                            Text(uiText("Choose player image", "Välj bild för spelaren"))
                         }
                     } else {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             TextButton(enabled = !busy, onClick = {
                                 pickingView = view.name
                                 picker.launch(arrayOf("image/*"))
-                            }) { Text(if (settings.image == null) "Choose image" else "Replace image") }
+                            }) { Text(if (settings.image == null) uiText("Choose image", "Välj bild") else uiText("Replace image", "Byt bild")) }
                             if (settings.image != null) TextButton(enabled = !busy, onClick = {
                                 store.removeImage(show.id, view); error = null
-                            }) { Text("Remove") }
+                            }) { Text(uiText("Remove", "Ta bort")) }
                         }
                         if (settings.image != null) key(view) { BackgroundAppearanceControls(settings, !busy, ::update) }
                     }
@@ -146,34 +151,19 @@ fun BackgroundSettingsDialog(show: Show, store: BackgroundStore, onDismiss: () -
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             }
-        }, confirmButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Done") } })
-}
-
-@Composable
-private fun BackgroundCheck(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = checked, enabled = enabled,
-        role = androidx.compose.ui.semantics.Role.Checkbox, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        Checkbox(checked = checked, enabled = enabled, onCheckedChange = null)
-    }
+        }, confirmButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(uiText("Done", "Klar")) } })
 }
 
 @Composable
 private fun BackgroundAppearanceControls(settings: PlayerBackground, enabled: Boolean, onChange: (PlayerBackground) -> Unit) {
     var hex by remember(settings.color) { mutableStateOf("%06X".format(settings.color and 0xFFFFFF)) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = !settings.singleColor, enabled = enabled, label = { Text("Original") },
-            onClick = { onChange(settings.copy(singleColor = false)) })
-        FilterChip(selected = settings.singleColor, enabled = enabled, label = { Text("Single color") },
-            onClick = { onChange(settings.copy(singleColor = true)) })
-    }
+    SettingsSwitch(uiText("Single color", "Enfärgad"), settings.singleColor, enabled) { onChange(settings.copy(singleColor = it)) }
     if (settings.singleColor) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(0xFFE7C755 to "Yellow", 0xFFB8C5A5 to "Sage", 0xFFE8A570 to "Orange",
-                0xFFE38D9B to "Rose", 0xFFC0A0DF to "Purple", 0xFF8CB8E8 to "Blue",
-                0xFF8DCEC6 to "Teal", 0xFFFFFFFF to "White").forEach { (rgb, name) ->
+            listOf(0xFFE7C755 to uiText("Yellow", "Gul"), 0xFFB8C5A5 to uiText("Sage", "Salviagrön"), 0xFFE8A570 to "Orange",
+                0xFFE38D9B to uiText("Rose", "Rosa"), 0xFFC0A0DF to uiText("Purple", "Lila"), 0xFF8CB8E8 to uiText("Blue", "Blå"),
+                0xFF8DCEC6 to uiText("Teal", "Turkos"), 0xFFFFFFFF to uiText("White", "Vit")).forEach { (rgb, name) ->
                 Box(Modifier.size(32.dp).clip(CircleShape).background(Color(rgb))
                     .border(if (settings.color == rgb.toInt()) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
                     .clickable(enabled = enabled) { onChange(settings.copy(color = rgb.toInt())) }
@@ -186,8 +176,8 @@ private fun BackgroundAppearanceControls(settings: PlayerBackground, enabled: Bo
                 hex = clean
                 if (clean.length == 6) onChange(settings.copy(color = 0xFF000000.toInt() or clean.toInt(16)))
             }
-        }, prefix = { Text("#") }, label = { Text("Color") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        }, prefix = { Text("#") }, label = { Text(uiText("Color", "Färg")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     }
-    Text("Opacity ${(settings.opacity * 100).roundToInt()}%", modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+    Text((if (AppLanguage.swedish) "Opacitet ${(settings.opacity * 100).roundToInt()} %" else "Opacity ${(settings.opacity * 100).roundToInt()}%"), modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
     Slider(value = settings.opacity, enabled = enabled, onValueChange = { onChange(settings.copy(opacity = it)) }, valueRange = 0f..1f)
 }
