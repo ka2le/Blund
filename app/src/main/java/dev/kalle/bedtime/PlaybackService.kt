@@ -5,8 +5,11 @@ import android.content.Intent
 import android.os.Process
 import android.os.Bundle
 import android.os.SystemClock
+import androidx.compose.runtime.snapshotFlow
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.Player
+import androidx.media3.common.DeviceInfo
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -19,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -71,8 +75,25 @@ class PlaybackService : MediaSessionService() {
         motionLab = MotionLab(this, engine, foreground = { isPlaybackOngoing || app.nightMotionActive }, visible = { app.uiVisible },
             settings = app.motionSettings)
         app.motionLab.value = motionLab
+        // Media3 installs a relative VolumeProvider only for a remote-volume session. Keep
+        // playback local and switch just the session's volume handling for these few seconds.
+        var base = engine.player
+        var fading = SleepVolumePlayer(engine, holding = false)
+        var holding = SleepVolumePlayer(engine, holding = true)
         serviceScope.launch {
-            engine.state.collect { state ->
+            // A paused player can stay identical throughout a language preview, Save or Cancel.
+            engine.state.combine(snapshotFlow { AppLanguage.swedish }) { state, _ -> state }.collect { state ->
+                if (base !== engine.player) {
+                    base = engine.player
+                    fading = SleepVolumePlayer(engine, holding = false)
+                    holding = SleepVolumePlayer(engine, holding = true)
+                }
+                val target = when {
+                    state.sleepGrace -> holding
+                    state.volumeKeysExtend -> fading
+                    else -> engine.player
+                }
+                if (session.player !== target) session.player = target
                 val showId = state.showId ?: return@collect
                 val defaults = app.library.sleep(showId)
                 val mode = (state.timerSettings ?: defaults).mode
@@ -81,12 +102,19 @@ class PlaybackService : MediaSessionService() {
                         .setDisplayName("+${defaults.minuteStep} min")
                         .setSessionCommand(addMinutes)
                         .setSlots(CommandButton.SLOT_BACK, CommandButton.SLOT_OVERFLOW).build())
-                    if (mode != SleepMode.MINUTES) add(CommandButton.Builder(CommandButton.ICON_PLAYLIST_ADD)
-                        .setDisplayName((if (AppLanguage.swedish) "+${defaults.fileStep} avsnitt" else "+${defaults.fileStep} episode"))
+                    if (engine.connected == null && mode != SleepMode.MINUTES) add(CommandButton.Builder(CommandButton.ICON_PLAYLIST_ADD)
+                        .setDisplayName("+${episodeCount(defaults.fileStep)}")
                         .setSessionCommand(addFiles)
                         .setSlots(CommandButton.SLOT_BACK, CommandButton.SLOT_OVERFLOW).build())
                 }
                 if (session.mediaButtonPreferences != buttons) session.setMediaButtonPreferences(buttons)
+                engine.connected?.let { remote ->
+                    if (titleCadence.shouldUpdate(state, SystemClock.elapsedRealtime())) {
+                        val name = state.sourceTitle ?: remote.source.label
+                        remote.notification(timerTitle(state.timerSettings, state.listenedMs, 0, "$name.audio", state.timeAdjustmentMs))
+                    }
+                    return@collect
+                }
                 val item = engine.player.currentMediaItem ?: return@collect
                 val track = app.library.shows.value.find { it.id == showId }?.tracks
                     ?.find { it.uri == item.mediaId } ?: return@collect
@@ -133,6 +161,7 @@ class PlaybackService : MediaSessionService() {
         writer.println("playRequested=${state.playRequested} pausedForSleep=${state.pausedForSleep} pausedForMotion=${state.pausedForMotion} motionEligible=${engine.motionEligible}")
         writer.println("playerState=${engine.player.playbackState} isPlaying=${engine.player.isPlaying} " +
             "suppression=${engine.player.playbackSuppressionReason} error=${engine.player.playerError?.errorCodeName}")
+        writer.println("show=${state.showId} timerActive=${state.timerActive} listenedMs=${state.listenedMs} adjustmentMs=${state.timeAdjustmentMs}")
         writer.println("track=${state.index} positionMs=${state.positionMs} queued=${engine.player.mediaItemCount}")
         writer.println("withinMotionHours=${app.motionSettings.state.value.hours.containsNow()} nightMotionActive=${app.nightMotionActive}")
         writer.println("motionSensing=${motionLab.state.value.sensing} motionWakeLock=${motionLab.holdingWakeLock}")
@@ -148,4 +177,23 @@ class PlaybackService : MediaSessionService() {
         engine.release()
         super.onDestroy()
     }
+}
+
+@UnstableApi
+private class SleepVolumePlayer(private val engine: PlaybackEngine, private val holding: Boolean) :
+    ForwardingPlayer(engine.player) {
+    private val device = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(2).build()
+    override fun getDeviceInfo() = device
+    override fun getDeviceVolume() = 1
+    override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon()
+        .add(Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS).build()
+    override fun isCommandAvailable(command: Int) =
+        command == Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS || super.isCommandAvailable(command)
+    override fun increaseDeviceVolume(flags: Int) { engine.extendFromVolumeKey() }
+    override fun decreaseDeviceVolume(flags: Int) { engine.extendFromVolumeKey() }
+
+    // Android routes hardware keys only to active sessions. During the silent hold the
+    // session is waiting, while the actual decoder and listening clock remain paused.
+    override fun getPlayWhenReady() = holding || super.getPlayWhenReady()
+    override fun getPlaybackState() = if (holding) Player.STATE_BUFFERING else super.getPlaybackState()
 }

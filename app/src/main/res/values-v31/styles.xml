@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.Bedtime" parent="BaseTheme.Bedtime">
+        <item name="android:windowSplashScreenBackground">@android:color/black</item>
+    </style>
+</resources>

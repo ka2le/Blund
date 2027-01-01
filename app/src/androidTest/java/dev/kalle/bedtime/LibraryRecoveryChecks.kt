@@ -1,7 +1,10 @@
 package dev.kalle.bedtime
 
 import android.content.Context
+import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Bundle
+import android.provider.DocumentsContract
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -60,4 +63,54 @@ internal fun runLibraryRecoveryChecks(context: Context, results: MutableList<Str
     retry.finishRemoval(dismissed)
     check(!playerImage.exists() && !listImage.exists())
     results += "Removal dismissal: private artwork is cleaned only after the recovery window closes"
+
+    checkFolderScanRecovery(context, index)
+    results += "Folder recovery preserves manual order, saved progress and index bytes on partial or empty provider errors, then accepts a valid empty folder"
+}
+
+private suspend fun checkFolderScanRecovery(context: Context, index: File) {
+    val root = Uri.parse("content://fixture/tree/root/document/root")
+    val tracks = JSONArray()
+    for (id in listOf("b", "a")) {
+        tracks.put(JSONObject().put("uri", DocumentsContract.buildDocumentUriUsingTree(root, id).toString())
+            .put("filename", "$id.mp3").put("folders", JSONArray().put("Chapters")))
+    }
+    index.writeText(JSONArray().put(JSONObject().put("id", root.toString()).put("name", "Book")
+        .put("manualOrder", true).put("tracks", tracks)).toString())
+    val original = index.readBytes()
+    var listed = listOf("a")
+    var status = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, "Incomplete chapters") }
+    val scanner = FolderScanner { uri, columns ->
+        MatrixCursor(columns).apply {
+            when {
+                uri == root -> addRow(arrayOf("Book"))
+                DocumentsContract.getDocumentId(uri) == "root" ->
+                    addRow(arrayOf("chapters", "Chapters", DocumentsContract.Document.MIME_TYPE_DIR))
+                else -> {
+                    listed.forEach { addRow(arrayOf(it, "$it.mp3", "audio/mpeg")) }
+                    extras = status
+                }
+            }
+        }
+    }
+    val library = Library(context, scanner::scan)
+    val book = library.shows.value.single()
+    val position = Progress(book.tracks.first().uri, 12_345)
+    library.saveProgress(book.id, position)
+    suspend fun assertRejected() {
+        check(runCatching { library.refresh(book) }.exceptionOrNull() is IllegalStateException)
+        check(library.shows.value.single() == book && index.readBytes().contentEquals(original))
+        check(Library(context).progress(book.id) == position)
+    }
+    assertRejected()
+    listed = emptyList()
+    assertRejected()
+    status = Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, true) }
+    assertRejected()
+    status = Bundle.EMPTY
+    listed = listOf("a", "b")
+    check(library.refresh(book) == book)
+    listed = emptyList()
+    check(library.refresh(book) == book.copy(tracks = emptyList()))
+    check(Library(context).shows.value.single().tracks.isEmpty())
 }

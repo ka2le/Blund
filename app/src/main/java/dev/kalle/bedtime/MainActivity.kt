@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -56,6 +57,31 @@ private val NightColors = darkColorScheme(
 
 @UnstableApi
 class MainActivity : ComponentActivity() {
+    private var incoming by mutableStateOf<ListeningApp?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        incoming = ListeningApp.origin(this, intent)
+    }
+
+    private val consumedVolumePresses = mutableSetOf<Int>()
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (event.repeatCount == 0) {
+                consumedVolumePresses.remove(keyCode)
+                if ((application as BedtimeApp).playback.value?.extendFromVolumeKey() == true)
+                    consumedVolumePresses.add(keyCode)
+            }
+            if (keyCode in consumedVolumePresses) return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        consumedVolumePresses.remove(keyCode) || super.onKeyUp(keyCode, event)
+
     override fun onStart() {
         super.onStart()
         (application as BedtimeApp).also { it.uiVisible = true; it.motionLab.value?.refreshEnvironment() }
@@ -68,6 +94,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) incoming = ListeningApp.origin(this, intent)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent {
@@ -79,7 +106,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             MaterialTheme(colorScheme = NightColors) {
-                BedtimeScreen(application as BedtimeApp, onDim = {
+                BedtimeScreen(application as BedtimeApp, incoming, { incoming = null }, onDim = {
                     if (Settings.System.canWrite(this)) dimPhone()
                     else {
                         pendingDim = true
@@ -114,22 +141,42 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private class FolderRefreshed : SnackbarVisuals {
+    override val message = uiText("Folder refreshed", "Mappen har uppdaterats")
+    override val actionLabel: String? = null
+    override val withDismissAction = false
+    override val duration = SnackbarDuration.Short
+}
+
 @UnstableApi
 @Composable
-private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
+private fun BedtimeScreen(app: BedtimeApp, incoming: ListeningApp?, consumed: () -> Unit, onDim: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val library = app.library
-    val shows by library.shows.collectAsStateWithLifecycle()
+    val folders by library.shows.collectAsStateWithLifecycle()
+    fun availableApps() = ListeningApp.entries.filter { it.verified(context) || it.id == library.lastShowId }
+    var sources by remember { mutableStateOf(availableApps()) }
+    var orderRevision by remember { mutableIntStateOf(0) }
+    val shows = remember(folders, sources, orderRevision) { library.withListeningApps(folders, sources) }
     val engine by app.playback.collectAsStateWithLifecycle()
     val motionLab by app.motionLab.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    var fullPlayer by rememberSaveable { mutableStateOf(library.lastShowId != null || engine?.state?.value?.showId != null) }
-    val playback by (engine?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(PlaybackState()) })
-        .collectAsStateWithLifecycle()
+    val canRestore = remember(shows, engine) {
+        val savedId = library.lastShowId
+        shows.any { it.id == savedId && (it.tracks.isNotEmpty() || ListeningApp.from(it.id) != null) }
+    }
+    var fullPlayer by rememberSaveable {
+        mutableStateOf(engine?.state?.value?.showId != null || canRestore)
+    }
+    // Collect the bound engine's initial value directly. A placeholder flow can
+    // otherwise expose an actionable library frame before the restored player.
+    val playback = engine?.state?.collectAsStateWithLifecycle()?.value ?: PlaybackState()
     val playingShow = shows.find { it.id == playback.showId }
+    val showingPlayer = fullPlayer && playingShow != null && playback.trackUri != null && engine != null
+    val awaitingPlayback = fullPlayer && engine == null && canRestore
     var renameId by rememberSaveable { mutableStateOf<String?>(null) }
     var renameText by rememberSaveable { mutableStateOf("") }
     var renameDrafts by rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }
@@ -147,19 +194,35 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
     var orderFor by remember { mutableStateOf<Show?>(null) }
     var orderError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var importError by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmReset by remember { mutableStateOf<Show?>(null) }
     var repairForId by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = shows.find { it.id == selectedId }
+    val selectedApp = ListeningApp.from(selectedId)
+    LaunchedEffect(engine, incoming) {
+        val target = incoming ?: return@LaunchedEffect
+        val ready = engine ?: return@LaunchedEffect
+        sources = availableApps()
+        settingsTarget = null
+        backgroundTarget = null
+        showMotionLab = false
+        showMotionSettings = false
+        selectedId = target.id
+        fullPlayer = true
+        ready.playShow(target.show, autoPlay = false)
+        consumed()
+    }
 
     DisposableEffect(context, lifecycleOwner) {
         val connection = PlaybackConnection(context) {
+            if (app.playback.value == null) fullPlayer = false
             scope.launch { snackbar.showSnackbar(context.getString(
                 if (AppLanguage.swedish) R.string.playback_connection_error_sv else R.string.playback_connection_error, context.getString(R.string.app_name))) }
         }
         val lifecycle = lifecycleOwner.lifecycle
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> connection.start()
+                Lifecycle.Event.ON_START -> { sources = availableApps(); connection.start() }
                 Lifecycle.Event.ON_STOP -> connection.stop()
                 else -> Unit
             }
@@ -168,10 +231,20 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) connection.start()
         onDispose { lifecycle.removeObserver(observer); connection.stop() }
     }
+    LaunchedEffect(awaitingPlayback) {
+        if (awaitingPlayback) {
+            delay(5_000)
+            if (app.playback.value == null) fullPlayer = false
+        }
+    }
+    LaunchedEffect(selectedId, fullPlayer, if (fullPlayer) playingShow?.id else null) {
+        if (renaming && renameText == shows.find { it.id == renameId }?.name) renaming = false
+    }
     val beginRename: (Show) -> Unit = { show ->
         if (renameId != show.id) { renameId = show.id; renameText = renameDrafts[show.id] ?: show.name }
         renaming = true
     }
+    val seriesNames = remember(shows) { shows.map { it.name } }
     val seriesTitle: @Composable (Show, Modifier) -> Unit = { show, modifier ->
         InlineSeriesName(show.name, renaming && renameId == show.id, renameText,
             onChange = { text ->
@@ -183,12 +256,12 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                     delay(250)
                     try {
                         library.rename(show.id, text)
-                        library.shows.value.find { it.id == show.id }?.let { engine?.refreshShow(it) }
+                        library.shows.value.find { it.id == show.id }?.let { engine?.refreshShow(it, folderScanned = false) }
                     } catch (cancel: CancellationException) { throw cancel }
                     catch (error: Exception) { snackbar.showSnackbar(error.message ?: uiText("Could not rename", "Det gick inte att byta namn")) }
                 }
             }, onRename = { beginRename(show) },
-            onDone = { if (renameText.isNotBlank()) renaming = false }, modifier = modifier)
+            onDone = { if (renameText.isNotBlank()) renaming = false }, modifier = modifier, seriesNames = seriesNames)
     }
     LaunchedEffect(removal) {
         val removed = removal ?: return@LaunchedEffect
@@ -203,14 +276,38 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) scope.launch {
             busy = true
-            try {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                val count = library.addTree(uri)
-                library.shows.value.forEach { engine?.refreshShow(it) }
-                snackbar.showSnackbar((if (AppLanguage.swedish) "Antal tillagda böcker eller serier: $count" else "Added $count ${if (count == 1) "book/show" else "books/shows"}"))
+            importError = null
+            val result = try {
+                try {
+                    library.addTree(uri).also { engine?.refreshShow(it.show) }
+                } finally { busy = false }
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (error: Exception) {
-                snackbar.showSnackbar(error.message ?: uiText("Could not read that folder.", "Det gick inte att läsa mappen."))
-            } finally { busy = false }
+                val reason = error.message ?: uiText("Could not read that folder.", "Det gick inte att läsa mappen.")
+                if (shows.isEmpty()) importError = reason else snackbar.showSnackbar(reason)
+                return@launch
+            }
+            if (!result.added) {
+                snackbar.showSnackbar(FolderRefreshed())
+                return@launch
+            }
+            val book = result.show
+            val message = uiText("Added ${book.name}", "Lade till ${book.name}")
+            // Wait for the new row to be laid out before offering to scroll.
+            withFrameNanos { }
+            val layout = libraryListState.layoutInfo
+            val offscreen = library.shows.value.size + sources.size > 1 &&
+                layout.visibleItemsInfo.none { it.key == book.id && it.offset + it.size <= layout.viewportEndOffset }
+            val action = if (offscreen) uiText("Show", "Visa") else null
+            if (snackbar.showSnackbar(message, action, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                val index = library.withListeningApps(library.shows.value, sources).indexOfFirst { it.id == book.id }
+                if (index >= 0) {
+                    selectedId = null
+                    fullPlayer = false
+                    libraryListState.scrollToItem(index)
+                }
+            }
         }
     }
 
@@ -260,9 +357,12 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
         else selectedId = null
     }
 
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
-        if (fullPlayer && playingShow != null && playback.trackUri != null && engine != null) {
-            FullPlayer(engine!!, playingShow, library, Modifier.padding(padding),
+    val refreshFeedback = snackbar.takeIf { it.currentSnackbarData?.visuals is FolderRefreshed }
+    Scaffold(snackbarHost = { if (showingPlayer && refreshFeedback == null) SnackbarHost(snackbar) }) { padding ->
+        if (awaitingPlayback) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        } else if (showingPlayer) {
+            FullPlayer(engine!!, playingShow, library, Modifier.padding(padding), refreshFeedback = refreshFeedback,
                 onDim = onDim, onRepair = repair,
                 onCollapse = { fullPlayer = false },
                 onSleep = { settingsTarget = SettingsTarget(playingShow.id, BackgroundView.PLAYER, true) },
@@ -308,32 +408,50 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                             }
                         }
                     } else if (shows.isEmpty()) {
-                        Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center) {
+                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.Center) {
+                            importError?.let {
+                                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 8.dp))
+                            }
                             Button(onClick = { folderPicker.launch(null) }, enabled = !busy) { Text(uiText("Choose a folder", "Välj en mapp")) }
                         }
                     } else ReorderableList(shows, key = { it.id }, listState = libraryListState,
                         modifier = Modifier.weight(1f), commitScope = library.editScope,
-                        onCommit = { ordered -> library.setShowOrder(ordered.map { it.id }) }) { show, reordering ->
+                        onCommit = { ordered -> library.orderLibrary(ordered); orderRevision++ }) { show, reordering ->
+                            val source = ListeningApp.from(show.id)
                             val progress = library.progress(show.id)
                             val uri = if (playback.showId == show.id) playback.trackUri else progress.uri
                             val saved = show.tracks.indexOfFirst { it.uri == uri }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).clickable(enabled = !reordering) { selectedId = show.id }
-                                .padding(vertical = 18.dp)) {
-                                Text(show.name, fontSize = 21.sp, fontWeight = FontWeight.Medium)
-                                Spacer(Modifier.height(5.dp))
-                                Text(if (saved >= 0) "${saved + 1} / ${show.tracks.size} · ${show.tracks[saved].title}"
-                                    else (if (AppLanguage.swedish) "${show.tracks.size} ${if (show.tracks.size == 1) "fil" else "filer"}" else "${show.tracks.size} files"), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            FilledIconButton(onClick = { engine?.playShow(show); fullPlayer = true },
-                                enabled = !reordering && engine != null && show.tracks.isNotEmpty(),
-                                modifier = Modifier.padding(start = 12.dp).size(56.dp)) {
-                                GlyphIcon(Glyph.Play, (if (AppLanguage.swedish) "Spela upp ${show.name}" else "Play ${show.name}"), Modifier.size(30.dp))
-                            }
+                                Row(Modifier.weight(1f).clickable(enabled = !reordering) { selectedId = show.id }
+                                    .padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (source != null) ListeningIcon(source, Modifier.padding(end = 14.dp).size(44.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(show.name, fontSize = 21.sp, fontWeight = FontWeight.Medium)
+                                        val detail = when {
+                                            source != null -> playback.sourceTitle.takeIf { playback.showId == show.id }
+                                            saved >= 0 -> "${saved + 1} / ${show.tracks.size} · ${show.tracks[saved].title}"
+                                            else -> fileCount(show.tracks.size)
+                                        }
+                                        if (detail != null) {
+                                            Spacer(Modifier.height(5.dp))
+                                            Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                                FilledIconButton(onClick = { engine?.playShow(show); fullPlayer = true },
+                                    enabled = !reordering && engine != null && (source != null || show.tracks.isNotEmpty()),
+                                    modifier = Modifier.padding(start = 12.dp).size(56.dp)) {
+                                    GlyphIcon(Glyph.Play, (if (AppLanguage.swedish) "Spela upp ${show.name}" else "Play ${show.name}"), Modifier.size(30.dp))
+                                }
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                     }
+                } else if (selectedApp != null) {
+                    ListeningContents(selectedApp, playback, engine != null,
+                        onSleep = { settingsTarget = SettingsTarget(selected.id, expandTimer = true) },
+                        onPlay = { engine?.playShow(selected); fullPlayer = true })
                 } else {
                     browseState.SaveableStateProvider(selected.id) {
                         ShowContents(selected, library, engine, Modifier.weight(1f), seriesTitle = seriesTitle,
@@ -342,12 +460,14 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                             onSleep = { settingsTarget = SettingsTarget(selected.id, expandTimer = true) }, onReset = { confirmReset = selected },
                             onRefresh = { scope.launch {
                                 busy = true
-                                try {
+                                val failure = try {
                                     library.refresh(selected)
                                     library.shows.value.find { it.id == selected.id }?.let { engine?.refreshShow(it) }
-                                    snackbar.showSnackbar(uiText("Folder refreshed", "Mappen har uppdaterats"))
-                                } catch (error: Exception) { snackbar.showSnackbar(error.message ?: uiText("Refresh failed", "Uppdateringen misslyckades")) }
+                                    null
+                                } catch (cancel: CancellationException) { throw cancel }
+                                catch (error: Exception) { error.message ?: uiText("Refresh failed", "Uppdateringen misslyckades") }
                                 finally { busy = false }
+                                if (failure == null) snackbar.showSnackbar(FolderRefreshed()) else snackbar.showSnackbar(failure)
                             } },
                             onRemove = { scope.launch {
                                 try {
@@ -373,6 +493,7 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                     }
                 }
                 playback.problem?.let { PlaybackProblemRow(it, repair) }
+                SnackbarHost(snackbar, Modifier.fillMaxWidth())
                 if (playingShow != null) engine?.let { ready ->
                     MiniPlayer(ready, playingShow, onOpen = { fullPlayer = true })
                 }
@@ -399,7 +520,7 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                 orderError = null
                 try {
                     library.setOrder(show.id, uris)
-                    library.shows.value.find { it.id == show.id }?.let { engine?.refreshShow(it) }
+                    library.shows.value.find { it.id == show.id }?.let { engine?.refreshShow(it, folderScanned = false) }
                     orderFor = null
                 } catch (error: Exception) {
                     orderError = error.message ?: uiText("Could not save the order", "Det gick inte att spara ordningen")
@@ -426,6 +547,7 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
             val current = show != null && playback.showId == show.id
             SeriesSettingsDialog(library, show, busy, error, target.expandTimer,
                 player = playingShow, playing = playback.playing,
+                activeTimer = playback.timerSettings, timeAdjustmentMs = playback.timeAdjustmentMs,
                 onPlayer = if (shortcut == null) ({ id -> shortcut = SettingsTarget(id, BackgroundView.PLAYER) }) else null,
                 onMotion = { showMotionSettings = true },
                 onBackground = { backgroundTarget = target },
@@ -434,11 +556,12 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
                     if (engine?.state?.value?.showId == target.id) engine?.cancelTimer()
                     close()
                 }) else null,
-                onSave = { settings, audio, copySource -> scope.launch {
+                onSave = { settings, audio, copySource, language -> scope.launch {
                     busy = true
                     error = null
                     try {
                         applySavedSettings(library, engine, target.id, settings, audio, copySource)
+                        language?.let { AppLanguage.select(context, it) }
                         close()
                     } catch (cancel: CancellationException) { throw cancel }
                     catch (failure: Exception) {
@@ -451,7 +574,7 @@ private fun BedtimeScreen(app: BedtimeApp, onDim: () -> Unit) {
     backgroundTarget?.let { target ->
         shows.find { it.id == target.id }?.let { show ->
             BackgroundSettingsDialog(show, library.backgrounds, onDismiss = { backgroundTarget = null },
-                initialView = target.view)
+                initialView = target.view, seriesNames = seriesNames)
         }
     }
 
@@ -505,7 +628,9 @@ private fun ShowContents(show: Show, library: Library, engine: PlaybackEngine?, 
                 GlyphButton(Glyph.More, uiText("Series options", "Seriealternativ")) { menu = true }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(uiText("Refresh files", "Uppdatera filer")) }, onClick = { menu = false; onRefresh() })
-                    DropdownMenuItem(text = { Text(uiText("Edit order", "Ändra ordning")) }, onClick = { menu = false; onOrder() })
+                    if (show.tracks.size > 1 || show.manualOrder) {
+                        DropdownMenuItem(text = { Text(uiText("Edit order", "Ändra ordning")) }, onClick = { menu = false; onOrder() })
+                    }
                     DropdownMenuItem(text = { Text(uiText("Share folder names", "Dela mappnamn")) }, onClick = { menu = false; onShare() })
                     DropdownMenuItem(text = { Text(uiText("Start over", "Börja om")) }, enabled = engine != null,
                         onClick = { menu = false; onReset() })
@@ -528,7 +653,7 @@ private fun ShowContents(show: Show, library: Library, engine: PlaybackEngine?, 
             commitScope = library.editScope,
             onCommit = { ordered ->
                 library.setOrder(show.id, ordered.map { it.uri })
-                library.shows.value.find { it.id == show.id }?.let { engine?.refreshShow(it) }
+                library.shows.value.find { it.id == show.id }?.let { engine?.refreshShow(it, folderScanned = false) }
             }) { track, reordering ->
                 val isCurrent = track.uri == show.tracks.getOrNull(current)?.uri
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
@@ -552,10 +677,19 @@ private fun ShowContents(show: Show, library: Library, engine: PlaybackEngine?, 
                 modifier = Modifier.widthIn(min = 200.dp).height(72.dp)) {
                 GlyphIcon(Glyph.Play, null, Modifier.size(36.dp))
                 Spacer(Modifier.width(12.dp))
-                Text(uiText("Resume", "Fortsätt"), fontSize = 20.sp)
+                Text(playActionLabel(playback.playing && playback.showId == show.id, currentUri in show.trackUris),
+                    fontSize = 20.sp)
             }
         }
     }
+}
+
+internal fun fileCount(count: Int) = if (count == 1) uiText("1 file", "1 fil") else uiText("$count files", "$count filer")
+
+internal fun playActionLabel(playing: Boolean, hasBookmark: Boolean) = when {
+    playing -> uiText("Open player", "Öppna spelaren")
+    hasBookmark -> uiText("Resume", "Fortsätt")
+    else -> uiText("Play", "Spela upp")
 }
 
 fun durationLabel(milliseconds: Long): String {

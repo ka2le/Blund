@@ -20,10 +20,14 @@ import kotlin.math.abs
 class QuietPlaybackInstrumentation : Instrumentation() {
     private var nightServiceOnly = false
     private var workflowOnly = false
+    private var linkedApp: String? = null
+    private var sleepOnly = false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         nightServiceOnly = arguments?.getString("nightService") == "true"
         workflowOnly = arguments?.getString("workflow") == "true"
+        linkedApp = arguments?.getString("linkedApp")
+        sleepOnly = arguments?.getString("sleep") == "true"
         start()
     }
 
@@ -72,17 +76,17 @@ class QuietPlaybackInstrumentation : Instrumentation() {
         }
         try {
             val source = File(testContext.filesDir, "quiet-test.wav")
-            writeWave(source)
-            if (workflowOnly) {
-                runLibraryRecoveryChecks(testContext, results)
-                runWorkflowPlaybackChecks(this, testContext, source, results)
-                report.putString("stream", "\n" + results.joinToString("\n") + "\n")
-                sendStatus(0, report)
-                passed = true
-                return
-            }
-            if (nightServiceOnly) {
-                runNightMotionServiceChecks(this, source, results)
+            writeTestWave(source, SOURCE_PEAK, 60)
+            if (workflowOnly || nightServiceOnly || sleepOnly || linkedApp != null) {
+                when {
+                    linkedApp != null -> runConnectedChecks(this, ListeningApp.valueOf(linkedApp!!), results)
+                    workflowOnly -> {
+                        runLibraryRecoveryChecks(testContext, results)
+                        runWorkflowPlaybackChecks(this, testContext, source, results)
+                    }
+                    nightServiceOnly -> runNightMotionServiceChecks(this, source, results)
+                    else -> runSleepAndLevelingChecks(this, testContext, source, results)
+                }
                 report.putString("stream", "\n" + results.joinToString("\n") + "\n")
                 sendStatus(0, report)
                 passed = true
@@ -144,14 +148,16 @@ class QuietPlaybackInstrumentation : Instrumentation() {
         } finally {
             runOnMainSync { engine?.release() }
             testContext.cleanUp()
-            if (nightServiceOnly || workflowOnly) finish(if (passed) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {
-                putString("stream", if (passed) "\nOK (${results.size} ${if (workflowOnly) "workflow" else "night service"} checks)\n" else "\nFAILURES\n")
+            val group = when {
+                workflowOnly -> "workflow"
+                nightServiceOnly -> "night service"
+                sleepOnly -> "sleep"
+                else -> "playback"
+            }
+            finish(if (passed) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {
+                putString("stream", if (passed) "\nOK (${results.size} $group checks)\n" else "\nFAILURES\n")
             })
         }
-        if (nightServiceOnly || workflowOnly) return
-        finish(if (passed) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {
-            putString("stream", if (passed) "\nOK (${results.size} playback checks)\n" else "\nFAILURES\n")
-        })
     }
 
     private data class PeakRange(val minimum: Int, val maximum: Int)
@@ -173,17 +179,17 @@ class QuietPlaybackInstrumentation : Instrumentation() {
         }
     }
 
-    private fun writeWave(file: File) {
-        val sampleRate = 48000
-        val frames = sampleRate * 60
-        val bytes = frames * 2
-        val buffer = ByteBuffer.allocate(44 + bytes).order(ByteOrder.LITTLE_ENDIAN)
-        buffer.put("RIFF".toByteArray()).putInt(36 + bytes).put("WAVEfmt ".toByteArray())
-        buffer.putInt(16).putShort(1).putShort(1).putInt(sampleRate).putInt(sampleRate * 2)
-        buffer.putShort(2).putShort(16).put("data".toByteArray()).putInt(bytes)
-        repeat(frames) { buffer.putShort((if (it % 480 < 240) SOURCE_PEAK else -SOURCE_PEAK).toShort()) }
-        file.writeBytes(buffer.array())
-    }
-
     companion object { private const val SOURCE_PEAK = 12000 }
+}
+
+internal fun writeTestWave(file: File, peak: Int, seconds: Int) {
+    val sampleRate = 48000
+    val frames = sampleRate * seconds
+    val bytes = frames * 2
+    val buffer = ByteBuffer.allocate(44 + bytes).order(ByteOrder.LITTLE_ENDIAN)
+    buffer.put("RIFF".toByteArray()).putInt(36 + bytes).put("WAVEfmt ".toByteArray())
+    buffer.putInt(16).putShort(1).putShort(1).putInt(sampleRate).putInt(sampleRate * 2)
+    buffer.putShort(2).putShort(16).put("data".toByteArray()).putInt(bytes)
+    repeat(frames) { buffer.putShort((if (it % 480 < 240) peak else -peak).toShort()) }
+    file.writeBytes(buffer.array())
 }

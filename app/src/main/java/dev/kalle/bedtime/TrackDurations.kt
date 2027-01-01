@@ -7,13 +7,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Read only the selected timer's upcoming files, away from playback and the UI thread. */
-internal class TrackDurations(private val context: Context) {
+internal class TrackDurations {
     private val known = mutableMapOf<String, Long>()
+    var revision = 0L
+        private set
 
     fun get(uri: String): Long? = known[uri]
-    fun remember(uri: String, durationMs: Long) { if (durationMs > 0) known[uri] = durationMs }
+    fun remember(uri: String, durationMs: Long) {
+        if (durationMs > 0 && known[uri] != durationMs) {
+            known[uri] = durationMs
+            revision++
+        }
+    }
 
-    suspend fun read(track: Track): Long? {
+    suspend fun read(context: Context, track: Track): Long? {
         known[track.uri]?.let { return it }
         val duration = withContext(Dispatchers.IO) {
             runCatching {
@@ -24,7 +31,7 @@ internal class TrackDurations(private val context: Context) {
                 } finally { reader.release() }
             }.getOrNull()?.takeIf { it > 0 }
         }
-        if (duration != null) known[track.uri] = duration
+        if (duration != null) remember(track.uri, duration)
         return duration
     }
 }

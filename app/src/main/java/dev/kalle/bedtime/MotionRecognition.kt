@@ -13,7 +13,7 @@ enum class MotionKind(private val labelEn: String, private val hintEn: String, v
     LIB_SCOOP("Scoop", "Make a diagonal scooping movement.", false, 0, true),
     LIB_PICKUP("Pick up", "Lift the phone. This broad detector can also match other movements.", false, 0, true),
     LIB_FACE_UP("Flip face up", "Turn the screen to face up.", false, 0, true),
-    LIB_FACE_DOWN("Flip face down", "Turn the screen to face down.", false, 0, true),
+    LIB_FACE_DOWN("Flip face down", "Hold the screen nearly flat, facing down, for ¼ second.", false, 0, true),
     LIB_TILT_X_POS("Rock forward", "Rotate positively around the phone’s short axis.", true, 0, true),
     LIB_TILT_X_NEG("Rock backward", "Rotate negatively around the phone’s short axis.", true, 0, true),
     LIB_TILT_Y_POS("Tilt left edge", "Rotate positively around the phone’s long axis.", true, 1, true),
@@ -52,6 +52,34 @@ fun recentMotions(seen: List<MotionKind>, previous: List<MotionKind>): List<Moti
 
 fun motionChoices(recent: List<MotionKind>): List<MotionKind> =
     (recent + MotionKind.entries).distinct()
+
+/** At rest the accelerometer measures gravity. Check the whole vector, including on
+ * phones without a gyroscope or linear acceleration sensor. */
+internal class SteadyFaceDown {
+    private var anchor: MotionVector? = null
+    private var since = 0L
+    private var last = 0L
+
+    fun interrupt() { anchor = null }
+
+    fun sample(time: Long, value: MotionVector): Boolean {
+        val magnitude = value.magnitude
+        if (magnitude !in 9.0f..10.6f || -value.z < magnitude * COS_20_DEGREES) {
+            interrupt()
+            return false
+        }
+        val start = anchor
+        if (start == null || time - last !in 0..100 ||
+            MotionVector(value.x - start.x, value.y - start.y, value.z - start.z).magnitude > 0.8f) {
+            since = time
+            anchor = value
+        }
+        last = time
+        return time - since >= 250
+    }
+
+    private companion object { const val COS_20_DEGREES = 0.9396926f }
+}
 
 /** Gravity removal fallback for phones without a software linear-acceleration sensor. */
 class MotionGravityFilter {

@@ -41,6 +41,29 @@ class QuietAudioProcessorTest {
         assertArrayEquals(ShortArray(source.size) { source[it].toShort() }, process(processor(1f), *source))
     }
 
+    @Test fun returningToUnityCompletesTheRampAndObservesOnlyRemainingBytes() {
+        val processor = processor(0f)
+        processor.setGain(1f)
+        val ramp = process(processor, *IntArray(10) { 10000 })
+        assertTrue(ramp.first().toInt() in 1..9999)
+        assertEquals(10000, ramp.last().toInt())
+        val input = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        input.putShort(42).putShort(Short.MIN_VALUE).putShort(Short.MAX_VALUE).putShort(99)
+        input.position(2).limit(6)
+        var observed = false
+        processor.outputObserver = {
+            assertTrue(it.isReadOnly)
+            assertEquals(4, it.remaining())
+            assertEquals(Short.MIN_VALUE, it.short)
+            assertEquals(Short.MAX_VALUE, it.short)
+            observed = true
+        }
+        processor.queueInput(input)
+        assertTrue(observed)
+        assertEquals(6, input.position())
+        assertEquals(4, processor.output.remaining())
+    }
+
     @Test fun muteProducesDigitalSilence() {
         assertArrayEquals(ShortArray(5), process(processor(0f), -32768, -1000, 0, 1000, 32767))
     }

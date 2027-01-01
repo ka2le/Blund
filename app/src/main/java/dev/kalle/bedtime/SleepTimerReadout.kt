@@ -25,7 +25,7 @@ fun SleepTimerReadout(remainingMs: Long, onClick: () -> Unit, label: String? = n
     Column(Modifier.fillMaxWidth().clickable(onClickLabel = uiText("Adjust sleep timer", "Justera insomningstimern"), onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label ?: "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}",
-            modifier = Modifier.height(40.dp), fontSize = 28.sp, lineHeight = 32.sp,
+            modifier = Modifier.heightIn(min = 40.dp), fontSize = 28.sp, lineHeight = 32.sp,
             fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
         TimerSticks(remainingMs)
     }

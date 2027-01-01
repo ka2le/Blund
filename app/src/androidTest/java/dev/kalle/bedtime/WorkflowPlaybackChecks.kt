@@ -129,30 +129,95 @@ internal fun runWorkflowPlaybackChecks(instrumentation: Instrumentation, context
             check(!engine!!.state.value.canReturnToJump)
         }
         results += "Workflow: current-file removal pauses with named repair and preserves timer"
+        main {
+            engine!!.refreshShow(currentRemoved.copy(name = "Local edit"), folderScanned = false)
+            check(engine!!.state.value.problem?.repair == PlaybackRepair.REFRESH)
+        }
+        scan = refreshed
+        val restored = runBlocking { library.refresh(currentRemoved) }!!
+        main {
+            engine!!.refreshShow(restored)
+            check(engine!!.state.value.problem == null && !engine!!.player.playWhenReady)
+            check(engine!!.player.currentMediaItem?.mediaId == tracks[2].uri)
+        }
+        results += "Workflow: a repaired scan clears the removal warning and stays paused on the replacement"
         scan = currentRemoved.copy(tracks = emptyList())
         val empty = runBlocking { library.refresh(currentRemoved) }!!
         main {
             engine!!.refreshShow(empty)
             check(engine!!.player.mediaItemCount == 0 && !engine!!.player.playWhenReady)
             check(engine!!.state.value.showId == original.id && engine!!.state.value.problem?.text?.contains("next.mp3") == true)
+            engine!!.refreshShow(empty)
+            check(engine!!.state.value.problem?.repair == PlaybackRepair.REFRESH)
+            engine!!.refreshShow(restored)
+            check(engine!!.state.value.problem == null && !engine!!.player.playWhenReady)
             engine!!.playShow(original.copy(id = "other-workflow"), autoPlay = false)
             check(!engine!!.state.value.canReturnToJump)
         }
         results += "Workflow: an empty valid folder retains its series/error, and return cannot target a removed/cross-series file"
         val missing = File(context.filesDir, "workflow-repair.wav")
+        val broken = Show("workflow-repair", "Repair", listOf(Track(missing.toURI().toString(), "repair.wav", emptyList())))
         main {
-            engine!!.playShow(Show("workflow-repair", "Repair", listOf(Track(missing.toURI().toString(), "repair.wav", emptyList()))))
+            engine!!.playShow(broken)
         }
         await("playback failure") { engine!!.player.playerError != null }
         missing.writeBytes(source.readBytes())
         main {
+            engine!!.refreshShow(broken)
             check(engine!!.state.value.problem?.text?.contains("repair.wav") == true)
             engine!!.retryPlayback()
         }
         await("repaired file ready") { engine!!.player.playbackState == Player.STATE_READY }
         main { check(!engine!!.player.playWhenReady) }
         results += "Workflow: error names the affected file and Retry prepares repaired audio without autoplay"
-        main { engine!!.playShow(original) }
+        val savedTimer = SleepSettings(SleepMode.FIRST, minutes = 12, files = 1, fadeSeconds = 0)
+        main {
+            library.saveSleep(original.id, savedTimer)
+            engine!!.playShow(original, 0, autoPlay = false)
+            engine!!.setTimerTime(600_000, timeOnly = true)
+            val before = engine!!.state.value
+            engine!!.playShow(original, 1)
+            check(engine!!.player.playWhenReady && engine!!.state.value.index == 1)
+            check(engine!!.state.value.timerRevision == before.timerRevision)
+            engine!!.returnToPreviousPosition()
+            check(engine!!.state.value.index == 0 && engine!!.state.value.timerSettings == before.timerSettings)
+            engine!!.playShow(original, 1)
+            engine!!.seek(59_400)
+        }
+        await("time-only override crosses the one-episode boundary") {
+            engine!!.state.value.index == 2 && engine!!.player.isPlaying
+        }
+        main {
+            check(engine!!.state.value.completedFiles == 1)
+            engine!!.player.pause()
+            engine!!.setTimerTime(7_000)
+            val before = engine!!.state.value
+            engine!!.playShow(original, 0)
+            val after = engine!!.state.value
+            check(after.completedFiles == 1 && after.listenedMs >= before.listenedMs)
+            check(after.timerRevision == before.timerRevision && after.timeAdjustmentMs == before.timeAdjustmentMs)
+        }
+        await("playing with seven seconds remaining") { engine!!.player.isPlaying }
+        offset.addAndGet(8_000)
+        await("row selection retains short deadline") { engine!!.state.value.pausedForSleep }
+        main {
+            engine!!.playShow(original, 1)
+            check(engine!!.state.value.timerSettings == savedTimer)
+            engine!!.cancelTimer()
+            engine!!.playShow(original, 2)
+            check(!engine!!.state.value.timerActive)
+            engine!!.returnToPreviousPosition()
+            check(engine!!.state.value.index == 1 && !engine!!.state.value.timerActive)
+            engine!!.playShow(original, startOver = true, autoPlay = false)
+            check(engine!!.state.value.index == 0 && engine!!.state.value.timerSettings == savedTimer)
+            engine!!.cancelTimer()
+            val other = original.copy(id = "other-workflow")
+            engine!!.playShow(other, 1, autoPlay = false)
+            check(engine!!.state.value.timerSettings == library.sleep(other.id).takeIf { it.enabled })
+            engine!!.playShow(original, 1)
+            check(engine!!.state.value.timerSettings == savedTimer)
+        }
+        results += "Workflow: rows and Undo retain session limits, counters and Off; restart and series changes load saved timers"
         await("playing before library removal") { engine!!.player.isPlaying }
         main { engine!!.clearShow(original.id) }
         val removal = runBlocking { library.remove(original.id) }

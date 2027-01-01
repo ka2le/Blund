@@ -6,6 +6,22 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 class MotionRecognitionTest {
+    @Test fun faceDownNeedsContinuousSteadySamplesInsideTwentyDegrees() {
+        val gate = SteadyFaceDown()
+        val down = MotionVector(0f, 0f, -9.81f)
+        val inside = MotionVector(3.19f, 0f, -9.28f) // 19 degrees
+        val outside = MotionVector(3.51f, 0f, -9.16f) // 21 degrees, still in Sensey's Z range
+        for (t in 0L..500 step 20) assertFalse(gate.sample(t, outside))
+        for (t in 520L..760 step 20) assertFalse(gate.sample(t, inside))
+        assertTrue(gate.sample(770, inside))
+        assertFalse(gate.sample(790, down)) // Moving within the cone restarts the hold.
+        for (t in 810L..1010 step 20) assertFalse(gate.sample(t, down))
+        gate.interrupt()
+        assertFalse(gate.sample(1050, down))
+        assertFalse(gate.sample(1400, down)) // Missing readings do not count as stillness.
+        for (t in 1420L..1900 step 20) assertFalse(gate.sample(t, MotionVector(0f, 9.81f, -9.5f)))
+    }
+
     @Test fun dropdownPutsLatestMatchesFirstAndRetainsUnseenMotions() {
         val first = recentMotions(listOf(MotionKind.LIB_SHAKE, MotionKind.SWING), emptyList())
         val next = recentMotions(listOf(MotionKind.LIB_FACE_DOWN, MotionKind.SWING), first)

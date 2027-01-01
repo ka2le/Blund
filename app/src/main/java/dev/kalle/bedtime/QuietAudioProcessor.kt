@@ -44,7 +44,9 @@ internal class QuietAudioProcessor(initialGain: Float) : BaseAudioProcessor() {
             rampStep = (target - currentGain) / rampFramesLeft
         }
         val output = replaceOutputBuffer(inputBuffer.remaining())
-        while (inputBuffer.hasRemaining()) {
+        if (rampFramesLeft == 0 && currentGain == 1f && inputBuffer.order() == output.order()) {
+            output.put(inputBuffer)
+        } else while (inputBuffer.hasRemaining()) {
             if (rampFramesLeft > 0) {
                 currentGain += rampStep
                 if (--rampFramesLeft == 0) currentGain = rampTarget

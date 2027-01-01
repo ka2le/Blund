@@ -14,9 +14,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,13 +61,20 @@ fun OrderEditor(show: Show, saving: Boolean, error: String?, onDismiss: () -> Un
         if (moved != draft) { draft = moved; suggested = false }
     }
 
+    fun nudge(track: Track, delta: Int) {
+        val index = draft.indexOfFirst { it.uri == track.uri }
+        move(index, index + delta)
+    }
+
     fun moveUnderPointer() {
         val uri = dragging ?: return
         val info = listState.layoutInfo
         val y = centerY.coerceIn(info.viewportStartOffset.toFloat(),
             (info.viewportEndOffset - 1).coerceAtLeast(info.viewportStartOffset).toFloat())
         val target = info.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size } ?: return
-        move(draft.indexOfFirst { it.uri == uri }, target.index)
+        // The scrollable instructions aren't a chapter. Dragging over them means first.
+        val to = draft.indexOfFirst { it.uri == target.key }.coerceAtLeast(0)
+        move(draft.indexOfFirst { it.uri == uri }, to)
     }
 
     LaunchedEffect(dragging) {
@@ -82,23 +93,21 @@ fun OrderEditor(show: Show, saving: Boolean, error: String?, onDismiss: () -> Un
 
     Dialog(onDismissRequest = { if (!saving) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = onDismiss, enabled = !saving) { Text(uiText("Cancel", "Avbryt")) }
-                    Text(uiText("Playlist order", "Spelordning"), fontSize = 20.sp)
-                    TextButton(onClick = { onSave(if (suggested) null else draft.map { it.uri }) },
-                        enabled = !saving && dragging == null) { Text(uiText("Save", "Spara")) }
-                }
-                Text(show.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            OrderEditorFrame(!saving, dragging == null && !saving, onDismiss,
+                onSave = { onSave(if (suggested) null else draft.map { it.uri }) }) { stacked ->
+                Text(show.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                     color = MaterialTheme.colorScheme.primary)
-                Text(uiText("Hold ≡ and drag, or use the arrows. Your files stay in their original folders.", "Håll ned ≡ och dra eller använd pilarna. Filerna ligger kvar i sina ursprungliga mappar."),
-                    fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
-                TextButton(onClick = { draft = PlaylistOrder.suggested(show.tracks); suggested = true },
-                    enabled = !saving && dragging == null) { Text(uiText("Reset to suggested order", "Återställ föreslagen ordning")) }
+                val instructions: @Composable () -> Unit = {
+                    Text(uiText("Hold ≡ and drag, or use the arrows. Your files stay in their original folders.", "Håll ned ≡ och dra eller använd pilarna. Filerna ligger kvar i sina ursprungliga mappar."),
+                        fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+                    TextButton(onClick = { draft = PlaylistOrder.suggested(show.tracks); suggested = true },
+                        enabled = !saving && dragging == null) { Text(uiText("Reset to suggested order", "Återställ föreslagen ordning")) }
+                }
+                if (!stacked) instructions()
                 if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
                 LazyColumn(state = listState, modifier = Modifier.weight(1f), userScrollEnabled = dragging == null) {
+                    if (stacked) item { instructions() }
                     itemsIndexed(draft, key = { _, track -> track.uri }) { index, track ->
                         val active = dragging == track.uri
                         Column(Modifier.fillMaxWidth().zIndex(if (active) 1f else 0f)
@@ -109,16 +118,12 @@ fun OrderEditor(show: Show, saving: Boolean, error: String?, onDismiss: () -> Un
                                 } else 0f
                                 shadowElevation = if (active) 8.dp.toPx() else 0f
                             }.background(if (active) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)) {
-                            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("${index + 1}. ${track.title}", maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    TrackLabels(track)
-                                }
+                            OrderTrackRow(index, track) {
                                 Column {
-                                    IconButton(onClick = { move(index, index - 1) },
+                                    IconButton(onClick = { nudge(track, -1) },
                                         enabled = !saving && dragging == null && index > 0,
                                         modifier = Modifier.semantics { contentDescription = (if (AppLanguage.swedish) "Flytta upp ${track.title}" else "Move ${track.title} up") }) { Text("↑") }
-                                    IconButton(onClick = { move(index, index + 1) },
+                                    IconButton(onClick = { nudge(track, 1) },
                                         enabled = !saving && dragging == null && index < draft.lastIndex,
                                         modifier = Modifier.semantics { contentDescription = (if (AppLanguage.swedish) "Flytta ned ${track.title}" else "Move ${track.title} down") }) { Text("↓") }
                                 }
@@ -139,9 +144,14 @@ fun OrderEditor(show: Show, saving: Boolean, error: String?, onDismiss: () -> Un
                                                 centerY += amount.y
                                                 moveUnderPointer()
                                             },
-                                            onDragEnd = { dragging = null },
+                                            onDragEnd = { if (dragging == track.uri) dragging = null },
                                             onDragCancel = {
-                                                draft = beforeDrag; suggested = beforeSuggested; dragging = null
+                                                // LazyColumn can dispose any handle, even after a successful drop.
+                                                if (dragging == track.uri) {
+                                                    draft = beforeDrag
+                                                    suggested = beforeSuggested
+                                                    dragging = null
+                                                }
                                             },
                                         )
                                     }, contentAlignment = Alignment.Center) { Text("≡", fontSize = 26.sp) }
@@ -151,6 +161,65 @@ fun OrderEditor(show: Show, saving: Boolean, error: String?, onDismiss: () -> Un
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun OrderTrackRow(index: Int, track: Track, controls: @Composable () -> Unit) {
+    val title = "${index + 1}. ${track.title}"
+    val style = LocalTextStyle.current
+    val measurer = rememberTextMeasurer()
+    Layout(content = {
+        Text(title, overflow = TextOverflow.Ellipsis)
+        TrackLabels(track)
+        Row(verticalAlignment = Alignment.CenterVertically) { controls() }
+    }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) { (name, tags, actions), bounds ->
+        val buttons = actions.measure(bounds.copy(minWidth = 0))
+        val space = bounds.copy(minWidth = 0, maxWidth = bounds.maxWidth - buttons.width)
+        val labels = tags.measure(space)
+        // Use the spare height beside the arrows, preserving the original two lines
+        // even when large text or wrapped folder labels make the row taller.
+        val original = measurer.measure(title, style, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            constraints = space).size.height
+        val text = name.measure(space.copy(maxHeight = maxOf(original, buttons.height - labels.height)))
+        val height = maxOf(buttons.height, text.height + labels.height)
+        layout(bounds.maxWidth, height) {
+            val top = Alignment.CenterVertically.align(text.height + labels.height, height)
+            text.placeRelative(0, top)
+            labels.placeRelative(0, top + text.height)
+            buttons.placeRelative(space.maxWidth, Alignment.CenterVertically.align(buttons.height, height))
+        }
+    }
+}
+
+@Composable
+private fun OrderEditorFrame(canDismiss: Boolean, canSave: Boolean, onDismiss: () -> Unit, onSave: () -> Unit,
+    content: @Composable ColumnScope.(stacked: Boolean) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
+        val cancel = uiText("Cancel", "Avbryt")
+        val save = uiText("Save", "Spara")
+        val title = uiText("Playlist order", "Spelordning")
+        val measurer = rememberTextMeasurer()
+        val label = MaterialTheme.typography.labelLarge
+        val titleStyle = LocalTextStyle.current.copy(fontSize = 20.sp)
+        val direction = LocalLayoutDirection.current
+        val padding = ButtonDefaults.TextButtonContentPadding
+        val horizontal = padding.calculateLeftPadding(direction) + padding.calculateRightPadding(direction)
+        val density = LocalDensity.current
+        fun buttonWidth(text: String) = with(density) { maxOf(ButtonDefaults.MinWidth.roundToPx(),
+            measurer.measure(text, label).size.width + horizontal.roundToPx()) }
+        val stacked = buttonWidth(cancel) + measurer.measure(title, titleStyle).size.width +
+            buttonWidth(save) > constraints.maxWidth
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = onDismiss, enabled = canDismiss) { Text(cancel) }
+                if (!stacked) Text(title, Modifier.weight(1f, fill = false), style = titleStyle)
+                TextButton(onClick = onSave, enabled = canSave) { Text(save) }
+            }
+            if (stacked) Text(title, Modifier.fillMaxWidth(), style = titleStyle, textAlign = TextAlign.Center)
+            content(stacked)
         }
     }
 }

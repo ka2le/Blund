@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NotificationTitleCadenceTest {
+    @Test fun changingLanguageAndCancellingPreviewRefreshAnUnchangedPausedTitle() {
+        val cadence = NotificationTitleCadence()
+        val paused = PlaybackState(showId = "a", trackUri = "1", timerSettings = SleepSettings(SleepMode.FIRST))
+        val original = AppLanguage.swedish
+        try {
+            assertTrue(cadence.shouldUpdate(paused, 0))
+            AppLanguage.previewSwedish = !original
+            assertTrue(cadence.shouldUpdate(paused, 100))
+            assertFalse(cadence.shouldUpdate(paused, 200))
+            AppLanguage.previewSwedish = null
+            assertEquals(original, AppLanguage.swedish)
+            assertTrue(cadence.shouldUpdate(paused, 300))
+        } finally { AppLanguage.previewSwedish = null }
+    }
+
     @Test fun listeningTicksLeaveTheTitleAloneForTenSeconds() {
         val cadence = NotificationTitleCadence()
         val state = PlaybackState(showId = "a", trackUri = "1", playing = true, timerSettings = SleepSettings())

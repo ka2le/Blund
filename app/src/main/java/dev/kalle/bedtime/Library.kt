@@ -2,6 +2,8 @@ package dev.kalle.bedtime
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.AtomicFile
@@ -10,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -51,7 +54,16 @@ class Library(private val context: Context,
     private val _removal = MutableStateFlow<Removal?>(null)
     val removal = _removal.asStateFlow()
 
-    init { readLibrary() }
+    init {
+        readLibrary()
+        // A killed process cannot deliver the pending Undo dismissal. Only revisit
+        // that specific removal, never sweep arbitrary grants from an older index.
+        if (loadError == null && prefs.contains("pending-removal")) editScope.launch(Dispatchers.IO) {
+            mutex.withLock {
+                if (_removal.value == null) prefs.getString("pending-removal", null)?.let(::discardRemovedShow)
+            }
+        }
+    }
 
     private fun readLibrary() {
         if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) {
@@ -105,7 +117,25 @@ class Library(private val context: Context,
         set(value) { prefs.edit().putString("last-show", value).apply() }
 
     fun defaults(): SleepSettings = readSleep(prefs.getString("default-sleep", null))
-    fun sleep(id: String): SleepSettings = prefs.getString("$id:sleep", null)?.let(::readSleep) ?: defaults()
+    fun sleep(id: String): SleepSettings = (prefs.getString("$id:sleep", null)?.let(::readSleep) ?: defaults()).forSource(id)
+
+    internal fun withListeningApps(folders: List<Show>, apps: List<ListeningApp>): List<Show> {
+        val result = folders.toMutableList()
+        apps.sortedBy { prefs.getInt("order:${it.id}", Int.MAX_VALUE) }.forEach { app ->
+            val index = prefs.getInt("order:${app.id}", result.size).coerceIn(0, result.size)
+            result.add(index, app.show)
+        }
+        return result
+    }
+
+    suspend fun orderLibrary(items: List<Show>) {
+        setShowOrder(items.filter { ListeningApp.from(it.id) == null }.map { it.id })
+        prefs.edit().apply {
+            items.forEachIndexed { index, item ->
+                if (ListeningApp.from(item.id) != null) putInt("order:${item.id}", index)
+            }
+        }.apply()
+    }
     fun hasCustomSleep(id: String): Boolean = prefs.contains("$id:sleep")
     fun saveSleep(id: String, settings: SleepSettings) {
         prefs.edit().putString("$id:sleep", sleepJson(settings).toString()).apply()
@@ -148,22 +178,35 @@ class Library(private val context: Context,
         get() = prefs.getInt("leveling-strength", 0).coerceIn(0, 100)
         set(value) { prefs.edit().putInt("leveling-strength", value.coerceIn(0, 100)).apply() }
 
-    suspend fun addTree(tree: Uri): Int = withContext(Dispatchers.IO) {
+    data class ImportResult(val show: Show, val added: Boolean)
+
+    suspend fun addTree(tree: Uri): ImportResult = withContext(Dispatchers.IO) {
         mutex.withLock {
             check(loadError == null) { uiText("Retry reading the saved library or choose Rebuild first.", "Försök läsa det sparade biblioteket igen eller välj Bygg om först.") }
             val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-            val scanner = FolderScanner(context)
-            val scanned = scanner.scan(root, scanner.name(root))
-            require(scanned.tracks.isNotEmpty()) { uiText("No MP3 files found. Select a folder containing this book/show's audio.", "Inga MP3-filer hittades. Välj en mapp med ljudfiler för boken eller serien.") }
+            // Scan with the picker's temporary permission. Empty or unreadable
+            // selections never need a persisted grant.
+            val scanned = scanFolder(root, FolderScanner(context).name(root))
+            require(scanned.tracks.isNotEmpty()) {
+                uiText("No MP3 files in ${scanned.name}", "Inga mp3-filer i ${scanned.name}")
+            }
             val previous = _shows.value.find { it.id == scanned.id }
-            val newShows = listOf(if (previous == null) scanned else scanned.copy(
-                name = previous.name, tracks = PlaylistOrder.reconcile(previous, scanned.tracks), manualOrder = previous.manualOrder))
-            // Updating a folder keeps its slot; new books/shows go at the end.
-            val merged = _shows.value.map { old -> newShows.find { it.id == old.id } ?: old } +
-                newShows.filter { added -> _shows.value.none { it.id == added.id } }
-            persist(merged)
+            val show = if (previous == null) scanned else scanned.copy(
+                name = previous.name, tracks = PlaylistOrder.reconcile(previous, scanned.tracks), manualOrder = previous.manualOrder)
+            val merged = if (previous == null) _shows.value + show
+                else _shows.value.map { if (it.id == show.id) show else it }
+            val resolver = context.contentResolver
+            val alreadyHeld = resolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission }
+            if (!alreadyHeld) resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            try {
+                persist(merged)
+            } catch (failure: Exception) {
+                if (!alreadyHeld) releaseUnusedTree(tree)
+                throw failure
+            }
             _shows.value = merged
-            newShows.size
+            if (_removal.value?.show?.id == show.id) clearRemoval()
+            ImportResult(show, added = previous == null)
         }
     }
 
@@ -197,9 +240,10 @@ class Library(private val context: Context,
             val removed = Removal(_shows.value[index], index, progress(id), lastShowId == id)
             val shows = _shows.value.filterNot { it.id == id }
             persist(shows)
-            _removal.value?.let { if (shows.none { show -> show.id == it.show.id }) backgrounds.removeShow(it.show.id) }
+            _removal.value?.let { discardRemovedShow(it.show.id) }
             _shows.value = shows
             if (lastShowId == id) lastShowId = null
+            prefs.edit().putString("pending-removal", id).apply()
             _removal.value = removed
             removed
         }
@@ -214,16 +258,47 @@ class Library(private val context: Context,
             saveProgress(removed.show.id, removed.progress)
             if (removed.wasLastShow && lastShowId == null) lastShowId = removed.show.id
             _shows.value = restored
-            _removal.value = null
+            clearRemoval()
         }
     }
 
     suspend fun finishRemoval(removed: Removal) = withContext(Dispatchers.IO) {
         mutex.withLock {
             if (_removal.value === removed) {
-                if (_shows.value.none { it.id == removed.show.id }) backgrounds.removeShow(removed.show.id)
-                _removal.value = null
+                discardRemovedShow(removed.show.id)
             }
+        }
+    }
+
+    private fun clearRemoval() {
+        prefs.edit().remove("pending-removal").apply()
+        _removal.value = null
+    }
+
+    private fun discardRemovedShow(id: String) {
+        _removal.value = null
+        if (_shows.value.none { it.id == id }) {
+            backgrounds.removeShow(id)
+            treeOf(id)?.let(::releaseUnusedTree)
+        }
+        prefs.edit().remove("pending-removal").apply()
+    }
+
+    private fun treeOf(value: String): Uri? {
+        val uri = Uri.parse(value)
+        if (uri.scheme != "content" || !DocumentsContract.isTreeUri(uri)) return null
+        return DocumentsContract.buildTreeDocumentUri(uri.authority ?: return null, DocumentsContract.getTreeDocumentId(uri))
+    }
+
+    // The tree encoded in each SAF document URI identifies its grant, even when
+    // the same file is indexed under a separately granted child folder.
+    private fun releaseUnusedTree(tree: Uri) {
+        fun Show.usesTree() = treeOf(id) == tree || tracks.any { treeOf(it.uri) == tree }
+        if (loadError != null || _shows.value.any { it.usesTree() } || _removal.value?.show?.usesTree() == true) return
+        try {
+            context.contentResolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: SecurityException) {
+            // Access may already have been revoked outside the app.
         }
     }
 
@@ -279,7 +354,8 @@ class Library(private val context: Context,
     private fun readSleep(raw: String?): SleepSettings = runCatching {
         val s = JSONObject(raw ?: return SleepSettings())
         SleepSettings(SleepMode.valueOf(s.getString("mode")), s.getInt("minutes").coerceIn(1, 720),
-            s.getInt("files").coerceIn(1, 999), s.optBoolean("section"), s.optInt("fade", 8).coerceIn(0, 30),
+            s.getInt("files").coerceIn(1, 999), s.optBoolean("section"),
+            SleepSettings.savedFadeSeconds(s.optInt("fade", SleepSettings.DEFAULT_FADE_SECONDS)),
             s.optInt("minuteStep", 15).coerceIn(1, 120), s.optInt("fileStep", 1).coerceIn(1, 20))
     }.getOrDefault(SleepSettings())
 
@@ -291,21 +367,28 @@ class Library(private val context: Context,
 private data class Document(val uri: Uri, val name: String, val directory: Boolean)
 class FolderUnavailableException(message: String) : IllegalStateException(message)
 
-private class FolderScanner(private val context: Context) {
-    private val resolver = context.contentResolver
-    fun name(uri: Uri): String = resolver.query(uri,
-        arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
+internal class FolderScanner(private val query: (Uri, Array<String>) -> Cursor?) {
+    constructor(context: Context) : this({ uri, columns -> context.contentResolver.query(uri, columns, null, null, null) })
+
+    private fun Cursor.requireComplete() {
+        val status = extras
+        val error = status.getCharSequence(DocumentsContract.EXTRA_ERROR)
+        check(error.isNullOrEmpty()) { error.toString() }
+        check(!status.getBoolean(DocumentsContract.EXTRA_LOADING, false)) { uiText("Folder is still loading. Try again.", "Mappen läses fortfarande in. Försök igen.") }
+    }
+
+    fun name(uri: Uri): String = query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME))?.use {
+        it.requireComplete()
         if (!it.moveToFirst()) throw FolderUnavailableException(uiText("Folder is unavailable. Please select it again.", "Mappen är inte tillgänglig. Välj den igen."))
         it.getString(0)
     } ?: throw FolderUnavailableException(uiText("Folder is unavailable. Please select it again.", "Mappen är inte tillgänglig. Välj den igen."))
 
-    fun children(uri: Uri): List<Document> {
+    private fun children(uri: Uri): List<Document> {
         val childUri = DocumentsContract.buildChildDocumentsUriUsingTree(uri, DocumentsContract.getDocumentId(uri))
         val result = mutableListOf<Document>()
-        resolver.query(childUri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE),
-            null, null, null)?.use { cursor ->
-            check(!cursor.extras.getBoolean(DocumentsContract.EXTRA_LOADING, false)) { uiText("Folder is still loading. Try again.", "Mappen läses fortfarande in. Försök igen.") }
+        query(childUri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE))?.use { cursor ->
+            cursor.requireComplete()
             while (cursor.moveToNext()) {
                 result += Document(DocumentsContract.buildDocumentUriUsingTree(uri, cursor.getString(0)),
                     cursor.getString(1), cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR)

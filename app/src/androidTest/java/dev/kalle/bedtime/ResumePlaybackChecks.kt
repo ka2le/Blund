@@ -91,7 +91,9 @@ internal fun runResumePlaybackChecks(instrumentation: Instrumentation, context: 
         results += "Resume: one Play after a simulated day reopens audio at the same episode/position and preserves the unfinished timer"
 
         offset.addAndGet(10 * 60_000L)
-        await("sleep expiry") { engine!!.state.value.pausedForSleep && !engine!!.player.playWhenReady }
+        await("sleep grace") { engine!!.state.value.sleepGrace }
+        offset.addAndGet(5_100)
+        await("sleep expiry") { engine!!.state.value.pausedForSleep && !engine!!.state.value.sleepGrace && !engine!!.player.playWhenReady }
         main {
             pausedPosition = engine!!.player.currentPosition
             offset.addAndGet(24 * 60 * 60_000L)

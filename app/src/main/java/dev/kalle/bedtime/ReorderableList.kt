@@ -1,6 +1,5 @@
 package dev.kalle.bedtime
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
@@ -34,12 +33,11 @@ fun <T> ReorderableList(entries: List<T>, key: (T) -> String, modifier: Modifier
     rowColor: Color = MaterialTheme.colorScheme.surface,
     content: @Composable (T, Boolean) -> Unit) {
     var draft by remember(entries) { mutableStateOf(entries) }
-    var editing by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf<String?>(null) }
     var centerY by remember { mutableFloatStateOf(0f) }
     var beforeDrag by remember { mutableStateOf(entries) }
     var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember(entries) { mutableStateOf<String?>(null) }
     val currentKey by rememberUpdatedState(key)
     val edge = with(LocalDensity.current) { 64.dp.toPx() }
     val step = with(LocalDensity.current) { 10.dp.toPx() }
@@ -56,22 +54,21 @@ fun <T> ReorderableList(entries: List<T>, key: (T) -> String, modifier: Modifier
         }
     }
 
-    fun persistMove(close: Boolean = false) {
+    fun persistMove() {
         if (saving || dragging != null) return
         val changed = draft
+        error = null
+        if (changed == entries) return
         commitScope.launch {
             saving = true
-            error = null
             try {
-                if (changed != entries) onCommit(changed)
-                if (close) editing = false
+                onCommit(changed)
             } catch (failure: Exception) {
-                error = failure.message ?: uiText("Could not save the order. Try again.", "Det gick inte att spara ordningen. Försök igen.")
+                error = failure.message ?: uiText("Could not save the order.", "Det gick inte att spara ordningen.")
             } finally { saving = false }
         }
     }
 
-    BackHandler(editing) { if (!saving) persistMove(close = true) else editing = false }
     LaunchedEffect(dragging) {
         while (dragging != null) {
             withFrameNanos { }
@@ -86,7 +83,7 @@ fun <T> ReorderableList(entries: List<T>, key: (T) -> String, modifier: Modifier
         }
     }
     Column(modifier) {
-        LazyColumn(state = listState, userScrollEnabled = dragging == null && !saving,
+        LazyColumn(state = listState, userScrollEnabled = dragging == null,
             modifier = Modifier.weight(1f).fillMaxWidth().pointerInput(entries) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = { offset ->
@@ -98,7 +95,6 @@ fun <T> ReorderableList(entries: List<T>, key: (T) -> String, modifier: Modifier
                                 beforeDrag = draft
                                 centerY = row.offset + row.size / 2f
                                 dragging = row.key as String
-                                editing = true
                             }
                         }
                     },
@@ -109,7 +105,12 @@ fun <T> ReorderableList(entries: List<T>, key: (T) -> String, modifier: Modifier
                             moveUnderPointer()
                         }
                     },
-                    onDragEnd = { dragging = null; persistMove() },
+                    onDragEnd = {
+                        if (dragging != null) {
+                            dragging = null
+                            persistMove()
+                        }
+                    },
                     onDragCancel = { if (dragging != null) draft = beforeDrag; dragging = null },
                 )
             }) {
@@ -128,26 +129,21 @@ fun <T> ReorderableList(entries: List<T>, key: (T) -> String, modifier: Modifier
                                 val from = draft.indexOfFirst { currentKey(it) == id }
                                 val to = from + delta
                                 if (saving || dragging != null || to !in draft.indices) false else {
-                                    editing = true
                                     draft = draft.toMutableList().apply { add(to, removeAt(from)) }
                                     persistMove()
                                     true
                                 }
                             }
                         }
-                    }) { content(entry, editing || saving) }
+                    }) { content(entry, dragging != null) }
             }
         }
-        if (editing) {
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Text(uiText("Hold and drag to reorder", "Håll ned och dra för att ändra ordningen"), fontSize = 13.sp)
-                IconButton(onClick = { persistMove(close = true) }, enabled = !saving && dragging == null,
-                    modifier = Modifier.size(56.dp)) {
-                    GlyphIcon(Glyph.Close, uiText("Finish reordering and save", "Slutför och spara ordningen"))
+        error?.let { message ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                TextButton(onClick = { persistMove() }, enabled = dragging == null) {
+                    Text(uiText("Retry", "Försök igen"))
                 }
-                if (saving) CircularProgressIndicator(Modifier.size(24.dp))
             }
         }
     }

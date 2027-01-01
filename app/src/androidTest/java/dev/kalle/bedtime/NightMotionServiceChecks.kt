@@ -4,6 +4,8 @@ import android.app.Instrumentation
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import android.os.ParcelFileDescriptor
 import android.os.Build
 import android.os.SystemClock
 import androidx.media3.common.util.UnstableApi
@@ -104,6 +106,50 @@ internal fun runNightMotionServiceChecks(instrumentation: Instrumentation, sourc
         main { app.motionSettings.update(app.motionSettings.state.value.copy(enabled = false)) }
         await("master off") { !app.nightMotionActive && !app.motionLab.value!!.state.value.sensing }
         results += "Night motion: re-entering the hours starts monitoring; the shared master switch stops it"
+
+        val engine = app.playback.value!!
+        val audio = context.getSystemService(AudioManager::class.java)
+        val originalVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        fun press(key: String) {
+            ParcelFileDescriptor.AutoCloseInputStream(
+                instrumentation.uiAutomation.executeShellCommand("input keyevent $key")
+            ).use { it.readBytes() }
+        }
+        main {
+            app.library.saveSleep(show.id, SleepSettings(minutes = 3, minuteStep = 7))
+            engine.armTimer()
+            engine.seek(15_000)
+            engine.setTimerTime(12_000)
+        }
+        await("background fade") { !app.uiVisible && engine.player.isPlaying && engine.state.value.volumeKeysExtend }
+        press("KEYCODE_VOLUME_UP")
+        await("background volume up extends") { !engine.state.value.volumeKeysExtend && engine.player.volume == 1f }
+        main {
+            check(engine.state.value.timerSettings!!.minutes in 7..8)
+            check(audio.getStreamVolume(AudioManager.STREAM_MUSIC) == originalVolume)
+            engine.setTimerTime(1_000)
+        }
+        await("background silent hold") { engine.state.value.sleepGrace }
+        press("KEYCODE_VOLUME_DOWN")
+        await("background volume down resumes") { engine.player.isPlaying && !engine.state.value.volumeKeysExtend }
+        SystemClock.sleep(5_100)
+        main {
+            check(engine.player.currentPosition >= 15_000 && engine.player.volume == 1f)
+            check(engine.state.value.timerSettings!!.minutes in 7..8)
+            check(audio.getStreamVolume(AudioManager.STREAM_MUSIC) == originalVolume)
+        }
+        results += "Background volume keys extend during fade and silent hold without changing system volume or rewinding"
+
+        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        await("foreground player") { app.uiVisible }
+        main { engine.setTimerTime(10_000) }
+        press("KEYCODE_VOLUME_DOWN")
+        await("foreground volume down extends") { !engine.state.value.volumeKeysExtend && engine.player.volume == 1f }
+        main {
+            check(engine.state.value.timerSettings!!.minutes in 7..8)
+            check(audio.getStreamVolume(AudioManager.STREAM_MUSIC) == originalVolume)
+        }
+        results += "Foreground volume key leaves media volume unchanged and extends once"
 
         val oldEngine = app.playback.value!!
         main { oldEngine.player.pause(); oldEngine.seek(12_000) }

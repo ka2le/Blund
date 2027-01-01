@@ -18,7 +18,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,8 +28,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 internal data class SettingsTarget(val id: String?, val view: BackgroundView = BackgroundView.LIST,
     val expandTimer: Boolean = false) : java.io.Serializable
 
+// Compare the session's limits with the stored rule, independent of progress and unsaved edits.
+internal fun SleepSettings.hasAdjustedLimit(active: SleepSettings?, timeAdjustmentMs: Long): Boolean {
+    if (active == null) return false
+    if (active.mode != mode) return true
+    val timeChanged = active.minutes != minutes || timeAdjustmentMs != 0L
+    val filesChanged = active.files != files
+    return when (mode) {
+        SleepMode.OFF -> false
+        SleepMode.MINUTES -> timeChanged
+        SleepMode.FILES -> filesChanged
+        SleepMode.FIRST, SleepMode.LAST -> timeChanged || filesChanged
+    }
+}
+
 internal fun SleepSettings.summary(): String {
-    val episodes = if (files == 1) uiText("1 episode", "1 avsnitt") else (if (AppLanguage.swedish) "$files avsnitt" else "$files episodes")
+    val episodes = episodeCount(files)
     val limit = when (mode) {
         SleepMode.OFF -> if (stopAtSectionEnd) return uiText("Season / CD end", "Säsongs- eller cd-slut") else uiText("Off", "Av")
         SleepMode.MINUTES -> "$minutes min"
@@ -48,9 +61,11 @@ internal fun AudioSettings.summary(): String {
 
 @Composable
 internal fun SeriesSettingsDialog(library: Library, show: Show?, saving: Boolean, error: String?,
-    expandTimer: Boolean, player: Show?, playing: Boolean, onPlayer: ((String) -> Unit)?,
+    expandTimer: Boolean, player: Show?, playing: Boolean, activeTimer: SleepSettings?, timeAdjustmentMs: Long,
+    onPlayer: ((String) -> Unit)?,
     onDismiss: () -> Unit, onMotion: () -> Unit, onBackground: () -> Unit,
-    onCancelTimer: (() -> Unit)?, onSave: (SleepSettings?, AudioSettings, String?) -> Unit) {
+    onCancelTimer: (() -> Unit)?, onSave: (SleepSettings?, AudioSettings, String?, Boolean?) -> Unit) {
+    val linked = ListeningApp.from(show?.id) != null
     val initial = remember { show?.let { library.sleep(it.id) } ?: library.defaults() }
     val initialAudio = remember { library.audio(show?.id) }
     var mode by rememberSaveable { mutableStateOf(initial.mode) }
@@ -68,6 +83,12 @@ internal fun SeriesSettingsDialog(library: Library, show: Show?, saving: Boolean
     var audioOpen by rememberSaveable { mutableStateOf(false) }
     var copyMenu by remember { mutableStateOf(false) }
     var copyId by rememberSaveable { mutableStateOf<String?>(null) }
+    var language by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    // Each settings target owns its draft. Leaving the form ends its preview on every exit path.
+    DisposableEffect(language) {
+        AppLanguage.previewSwedish = language
+        onDispose { AppLanguage.previewSwedish = null }
+    }
     val shows by library.shows.collectAsStateWithLifecycle()
     val sources = shows.filter { it.id != show?.id }
     val source = sources.find { it.id == copyId }
@@ -85,9 +106,14 @@ internal fun SeriesSettingsDialog(library: Library, show: Show?, saving: Boolean
         files.toIntOrNull()?.coerceIn(1, 999) ?: initial.files, stop, fade,
         minuteStep.toIntOrNull() ?: initial.minuteStep, fileStep.toIntOrNull() ?: initial.fileStep)
     val audio = AudioSettings(quiet, output, leveling)
-    val defaults = remember(AppLanguage.swedish) { library.defaults().summary() }
+    val defaults = remember(AppLanguage.swedish) { library.defaults().forSource(show?.id).summary() }
     val status = if (playing) uiText("Playing", "Spelar") else uiText("Paused", "Pausad")
     val current = show != null && player?.id == show.id
+    val timerHeading = when {
+        show == null -> uiText("Default sleep timer", "Förvald insomningstimer")
+        current && initial.hasAdjustedLimit(activeTimer, timeAdjustmentMs) -> uiText("Saved timer", "Sparad timer")
+        else -> uiText("Sleep timer", "Insomningstimer")
+    }
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val problem = invalid ?: if (copyId != null && source == null) uiText("Copy source unavailable", "Källan går inte att kopiera") else error
@@ -100,8 +126,9 @@ internal fun SeriesSettingsDialog(library: Library, show: Show?, saving: Boolean
             color = colors.surfaceVariant, contentColor = colors.onSurface) {
             Column(Modifier.padding(vertical = 8.dp)) {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                    Text(show?.name ?: uiText("Defaults for series", "Standardval för serier"), style = type.titleLarge,
-                        modifier = Modifier.semantics { heading() }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    SeriesHeading(show?.name ?: uiText("Defaults for series", "Standardval för serier"),
+                        modifier = Modifier.semantics { heading() }, style = type.titleLarge,
+                        seriesNames = if (show == null) emptyList() else remember(shows) { shows.map { it.name } })
                     if (current) Text(status, style = type.labelLarge, color = colors.primary)
                 }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
@@ -110,14 +137,14 @@ internal fun SeriesSettingsDialog(library: Library, show: Show?, saving: Boolean
                             !saving, action = { onPlayer(player.id) })
                         DividerLine()
                     }
-                    SettingsRow(Glyph.Sleep, if (show == null) uiText("Default sleep timer", "Förvald insomningstimer") else uiText("Sleep timer", "Insomningstimer"),
+                    SettingsRow(Glyph.Sleep, timerHeading,
                         !saving, if (timerOpen) null else if (inherited) (if (AppLanguage.swedish) "Standard · $defaults" else "Default · $defaults") else invalid ?: sleep.summary(),
                         expanded = timerOpen, action = { timerOpen = !timerOpen })
                     if (timerOpen) Column(Modifier.padding(horizontal = 20.dp)) {
                         if (show != null) SettingsSwitch(uiText("Use default timer", "Använd förvald timer"), inherited, !saving, value = defaults) { inherited = it }
                         if (!inherited) {
                             Column(Modifier.selectableGroup()) {
-                                SleepMode.entries.forEach { option ->
+                                SleepMode.entries.filter { !linked || it == SleepMode.MINUTES || it == SleepMode.OFF }.forEach { option ->
                                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                         .selectable(mode == option, !saving, Role.RadioButton) { mode = option },
                                         verticalAlignment = Alignment.CenterVertically) {
@@ -130,18 +157,18 @@ internal fun SeriesSettingsDialog(library: Library, show: Show?, saving: Boolean
                                 if (useMinutes) SettingNumber(minutes, { minutes = it }, uiText("Minutes", "Minuter"), 1..720, !saving, field)
                                 if (useFiles) SettingNumber(files, { files = it }, uiText("Episodes", "Avsnitt"), 1..999, !saving, field)
                             }
-                            SettingsSwitch(uiText("Stop at season / CD end", "Stoppa vid säsongs- eller cd-slut"), stop, !saving) { stop = it }
+                            if (!linked) SettingsSwitch(uiText("Stop at season / CD end", "Stoppa vid säsongs- eller cd-slut"), stop, !saving) { stop = it }
                             Text(uiText("Shortcut increments", "Steg för genvägar"), Modifier.padding(top = 8.dp), style = type.titleSmall)
                             TimerFields { field ->
                                 SettingNumber(minuteStep, { minuteStep = it }, uiText("Minutes", "Minuter"), 1..120, !saving, field)
-                                SettingNumber(fileStep, { fileStep = it }, uiText("Episodes", "Avsnitt"), 1..20, !saving, field)
+                                if (!linked) SettingNumber(fileStep, { fileStep = it }, uiText("Episodes", "Avsnitt"), 1..20, !saving, field)
                             }
                             Spacer(Modifier.height(12.dp))
                         }
                     }
-                    SettingsRow(Glyph.Volume, if (show == null) uiText("Audio for new series", "Ljud för nya serier") else uiText("Audio", "Ljud"),
+                    if (!linked) SettingsRow(Glyph.Volume, if (show == null) uiText("Audio for new series", "Ljud för nya serier") else uiText("Audio", "Ljud"),
                         !saving, if (audioOpen) null else audio.summary(), expanded = audioOpen, action = { audioOpen = !audioOpen })
-                    if (audioOpen) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    if (!linked && audioOpen) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                         QuietVolumeControl(quiet, output, !saving, { quiet = it }, { output = it })
                         Spacer(Modifier.height(12.dp))
                         LoudnessLevelingControl(leveling, !saving) { leveling = it }
@@ -155,7 +182,7 @@ internal fun SeriesSettingsDialog(library: Library, show: Show?, saving: Boolean
                             DropdownMenu(expanded = copyMenu, onDismissRequest = { copyMenu = false }) {
                                 sources.forEach { other ->
                                     DropdownMenuItem(text = { Text(other.name) }, onClick = {
-                                        val preset = library.sleep(other.id)
+                                        val preset = library.sleep(other.id).forSource(show.id)
                                         mode = preset.mode
                                         stop = preset.stopAtSectionEnd
                                         fade = preset.fadeSeconds
@@ -180,7 +207,7 @@ internal fun SeriesSettingsDialog(library: Library, show: Show?, saving: Boolean
                     var appOpen by rememberSaveable { mutableStateOf(false) }
                     SettingsRow(Glyph.Settings, uiText("App settings", "Appinställningar"), !saving,
                         expanded = appOpen, action = { appOpen = !appOpen })
-                    if (appOpen) LanguageChoice(Modifier.padding(horizontal = 20.dp))
+                    if (appOpen) LanguageChoice(Modifier.padding(horizontal = 20.dp), !saving) { language = it }
                     if (onCancelTimer != null) {
                         DividerLine()
                         Text(uiText("This session", "Den här lyssningen"), Modifier.padding(horizontal = 20.dp), style = type.labelLarge,
@@ -197,7 +224,7 @@ internal fun SeriesSettingsDialog(library: Library, show: Show?, saving: Boolean
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                     TextButton(onClick = onDismiss, enabled = !saving) { Text(uiText("Cancel", "Avbryt")) }
                     TextButton(enabled = invalid == null && (copyId == null || source != null) && !saving,
-                        onClick = { onSave(if (inherited) null else sleep, audio, copyId) }) {
+                        onClick = { onSave(if (inherited) null else sleep, audio, copyId, language) }) {
                         Text(if (saving) uiText("Saving…", "Sparar…") else uiText("Save", "Spara"))
                     }
                 }

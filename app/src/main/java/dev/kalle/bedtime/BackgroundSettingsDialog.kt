@@ -58,7 +58,7 @@ fun PlayerBackgroundImage(image: ImageBitmap?, settings: PlayerBackground, modif
 
 @Composable
 fun BackgroundSettingsDialog(show: Show, store: BackgroundStore, onDismiss: () -> Unit,
-    initialView: BackgroundView = BackgroundView.PLAYER) {
+    initialView: BackgroundView = BackgroundView.PLAYER, seriesNames: List<String> = emptyList()) {
     val all by store.settings.collectAsStateWithLifecycle()
     val backgrounds = all[show.id] ?: ShowBackgrounds()
     var viewName by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initialView.name) }
@@ -84,8 +84,8 @@ fun BackgroundSettingsDialog(show: Show, store: BackgroundStore, onDismiss: () -
     AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = {
         Column {
             Text(uiText("Backgrounds", "Bakgrunder"), style = MaterialTheme.typography.titleLarge)
-            Text(show.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
-                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            SeriesHeading(show.name, seriesNames = seriesNames,
+                style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.primary))
         }
     },
         text = {

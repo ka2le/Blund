@@ -9,7 +9,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import java.util.Locale
@@ -20,8 +19,9 @@ internal object AppLanguage {
     private fun preferences(context: Context) =
         context.applicationContext.getSharedPreferences("interface", Context.MODE_PRIVATE)
 
-    var swedish by mutableStateOf(false)
-        private set
+    private var savedSwedish by mutableStateOf(false)
+    var previewSwedish by mutableStateOf<Boolean?>(null)
+    val swedish get() = previewSwedish ?: savedSwedish
     val locale: Locale get() = if (swedish) Locale.forLanguageTag("sv-SE") else Locale.ENGLISH
 
     fun load(context: Context) {
@@ -29,12 +29,12 @@ internal object AppLanguage {
     }
 
     internal fun restore(code: String?) {
-        swedish = code == "sv"
+        savedSwedish = code == "sv"
     }
 
     fun select(context: Context, useSwedish: Boolean) {
         preferences(context).edit().putString(KEY, if (useSwedish) "sv" else "en").apply()
-        swedish = useSwedish
+        savedSwedish = useSwedish
     }
 }
 
@@ -42,13 +42,12 @@ internal fun uiText(english: String, svenska: String) =
     if (AppLanguage.swedish) svenska else english
 
 @Composable
-internal fun LanguageChoice(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
+internal fun LanguageChoice(modifier: Modifier = Modifier, enabled: Boolean, onSelect: (Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val swedish = AppLanguage.swedish
     Box(modifier) {
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-            .clickable(role = Role.Button) { open = true },
+            .clickable(enabled = enabled, role = Role.Button) { open = true },
             verticalAlignment = Alignment.CenterVertically) {
             Text(uiText("App language", "Appspråk"), Modifier.weight(1f).padding(end = 12.dp))
             Text(if (swedish) "Svenska ▾" else "English ▾", color = MaterialTheme.colorScheme.primary)
@@ -58,7 +57,7 @@ internal fun LanguageChoice(modifier: Modifier = Modifier) {
                 listOf(false, true).forEach { sv ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         .selectable(selected = swedish == sv, role = Role.RadioButton) {
-                            AppLanguage.select(context, sv)
+                            onSelect(sv)
                             open = false
                         }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = swedish == sv, onClick = null)
@@ -90,7 +89,7 @@ internal fun enumText(english: String): String = if (!AppLanguage.swedish) engli
     "Flip face up" -> "Vänd skärmen uppåt"
     "Turn the screen to face up." -> "Vänd telefonen så att skärmen är uppåt."
     "Flip face down" -> "Vänd skärmen nedåt"
-    "Turn the screen to face down." -> "Vänd telefonen så att skärmen är nedåt."
+    "Hold the screen nearly flat, facing down, for ¼ second." -> "Håll skärmen nästan vågrätt nedåt i ¼ sekund."
     "Rock forward" -> "Vicka framåt"
     "Rotate positively around the phone’s short axis." -> "Vrid i positiv riktning runt telefonens korta axel."
     "Rock backward" -> "Vicka bakåt"

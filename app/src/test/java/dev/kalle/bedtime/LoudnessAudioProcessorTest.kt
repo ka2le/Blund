@@ -8,8 +8,10 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.log10
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 @UnstableApi
@@ -21,16 +23,18 @@ class LoudnessAudioProcessorTest {
         flush()
     }
 
-    private fun process(processor: LoudnessAudioProcessor, samples: ShortArray): ShortArray {
+    private fun feed(processor: LoudnessAudioProcessor, samples: ShortArray): ShortArray {
         val input = ByteBuffer.allocateDirect(samples.size * 2).order(ByteOrder.nativeOrder())
         samples.forEach { input.putShort(it) }
         input.flip()
         processor.queueInput(input)
         assertFalse(input.hasRemaining())
         val output = processor.output
-        assertEquals(samples.size * 2, output.remaining())
-        return ShortArray(samples.size) { output.short }
+        return ShortArray(output.remaining() / 2) { output.short }
     }
+
+    private fun process(processor: LoudnessAudioProcessor, samples: ShortArray) =
+        feed(processor, samples).also { assertEquals(samples.size, it.size) }
 
     private fun tone(peak: Int, seconds: Int = 4) =
         ShortArray(sampleRate * seconds) { (if (it % 16 < 8) peak else -peak).toShort() }
@@ -125,11 +129,107 @@ class LoudnessAudioProcessorTest {
         assertArrayEquals(process(processor(100), input), process(processor, input))
     }
 
+    @Test fun quietEpisodeStartsNearSettledVolumeEvenAfterLeadingSilence() {
+        val processor = processor(100)
+        for (padding in listOf(0, sampleRate + 17)) {
+            processor.flush()
+            if (padding > 0) process(processor, ShortArray(padding))
+            val output = process(processor, tone(1000, 2))
+            val opening = rms(output.copyOfRange(0, sampleRate / 10))
+            val difference = 20 * log10(opening / tailRms(output))
+            assertTrue("First 100 ms differed by $difference dB", abs(difference) < 1.0)
+            assertTrue("Opening overshoot", output.maxOf { abs(it.toInt()) } < tailRms(output) * 1.15)
+        }
+    }
+
+    @Test fun firstWordStartsAtSettledGainAfterAnIntroAndPause() {
+        val speech = tone(1000, 2)
+        val intro = tone(6000).copyOf(sampleRate / 100) + ShortArray(sampleRate)
+        for (prefix in listOf(intro, ShortArray(sampleRate / 2) { 100 }, ShortArray(0))) {
+            val output = process(processor(100), prefix + speech).copyOfRange(prefix.size, prefix.size + speech.size)
+            val settled = tailRms(output)
+            for (ms in listOf(0, 10, 50, 100, 250, 490)) {
+                val start = ms * sampleRate / 1000
+                val difference = 20 * log10(rms(output.copyOfRange(start, start + sampleRate / 100)) / settled)
+                assertTrue("After ${prefix.size} frames at $ms ms differed by $difference dB", abs(difference) < 0.25)
+            }
+        }
+    }
+
+    @Test fun evenVeryFaintOpeningsUseTheirMeasuredGainImmediately() {
+        val output = process(processor(100), tone(150, 2))
+        assertEquals(tailRms(output), rms(output.copyOf(sampleRate / 100)), 1.0)
+    }
+
+    @Test fun stereoSineStartsAtSettledLevelAcrossDecoderBuffers() {
+        val rate = 44100
+        val processor = LoudnessAudioProcessor(70).apply {
+            configure(AudioFormat(rate, 2, C.ENCODING_PCM_16BIT))
+            flush()
+        }
+        val input = ShortArray(rate * 2) {
+            val amplitude = if (it % 2 == 0) 1100 else 700
+            (amplitude * sin(2 * PI * 150 * (it / 2) / rate)).toInt().toShort()
+        }
+        val output = input.asList().chunked(1152 * 2).flatMap {
+            feed(processor, it.toShortArray()).asList()
+        }.toShortArray()
+        assertEquals(input.size, output.size)
+        val window = rate / 50 * 2
+        val settled = rms(output.copyOfRange(output.size - window, output.size))
+        for (start in 0 until rate step window) {
+            val difference = 20 * log10(rms(output.copyOfRange(start, start + window)) / settled)
+            assertTrue("Stereo opening at $start differed by $difference dB", abs(difference) < 0.25)
+        }
+    }
+
+    @Test fun briefLoudSoundIsNotBoostedBecauseOfTrailingSilence() {
+        val click = shortArrayOf(8000, -8000)
+        val output = process(processor(100), click + ShortArray(sampleRate))
+        assertTrue(output.all { abs(it.toInt()) <= 8000 })
+    }
+
+    @Test fun loudEpisodeIsNeverBoostedDuringStartup() {
+        val processor = LoudnessAudioProcessor(100).apply {
+            configure(AudioFormat(48000, 1, C.ENCODING_PCM_16BIT))
+            flush()
+        }
+        val output = process(processor, ShortArray(4800) { 12000 })
+        assertTrue(output.all { it in 0..12000 })
+        assertTrue(output.last() in 4000..4500)
+    }
+
+    @Test fun endOfStreamDrainsShortStereoOpeningOnceAndFlushDiscardsAnUnfinishedOpening() {
+        val processor = processor(100, 2)
+        val input = ShortArray(102) { if (it % 2 == 0) 1000 else -500 }
+        assertTrue(feed(processor, input).isEmpty())
+        processor.queueEndOfStream()
+        val output = processor.output
+        assertEquals(input.size * 2, output.remaining())
+        repeat(input.size / 2) {
+            val left = output.short.toInt()
+            val right = output.short.toInt()
+            assertTrue(left in 4900..5200 && abs(left + 2 * right) <= 1)
+        }
+        assertTrue(processor.isEnded)
+        assertFalse(processor.output.hasRemaining())
+        processor.flush()
+        assertTrue(feed(processor, input).isEmpty())
+        processor.flush()
+        val next = tone(12000, 1)
+        assertArrayEquals(process(processor(100, 2), next), process(processor, next))
+    }
+
+    @Test fun offNeverBuffersEvenASingleFrame() {
+        val input = shortArrayOf(800, -1000)
+        assertArrayEquals(input, process(processor(0, 2), input))
+    }
+
     @Test fun chunkBoundariesDoNotChangeAudio() {
-        val input = tone(12000, 1) + tone(1000, 1)
+        val input = tone(12000, 1) + ShortArray(2013) + tone(1000, 1)
         val processor = processor(100)
         val chunks = input.asList().chunked(178).flatMap {
-            process(processor, it.toShortArray()).asList()
+            feed(processor, it.toShortArray()).asList()
         }.toShortArray()
         assertArrayEquals(process(processor(100), input), chunks)
     }

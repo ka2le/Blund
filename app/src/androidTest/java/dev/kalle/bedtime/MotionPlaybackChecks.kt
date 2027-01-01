@@ -74,6 +74,8 @@ internal fun runMotionPlaybackChecks(instrumentation: Instrumentation, context: 
         results += "Motion lab: selected swing resumes paused media and respects the cooldown"
 
         offset.addAndGet(3 * 60_000L)
+        await("silent hold") { engine!!.state.value.sleepGrace }
+        offset.addAndGet(5_100)
         await("sleep expiry") { !engine!!.player.playWhenReady && engine!!.state.value.listenedMs == 0L }
         main { check(engine!!.state.value.timerSettings == preset) }
         trace(3000)
@@ -215,6 +217,8 @@ internal fun runMotionRuleChecks(instrumentation: Instrumentation, context: Cont
         results += "Saved motions: continuous Sideways shake adds two 7-minute increments without any stillness interval"
 
         offset.addAndGet(17 * 60_000L)
+        await("saved motion hold") { engine!!.state.value.sleepGrace }
+        offset.addAndGet(5_100)
         await("saved motion sleep expiry") { !engine!!.player.playWhenReady && engine!!.state.value.listenedMs == 0L }
         main {
             check(engine!!.state.value.pausedForSleep && engine!!.motionEligible && input.started)
@@ -388,6 +392,9 @@ internal fun runMotionFlipChecks(instrumentation: Instrumentation, context: Cont
         await("flip playback") { engine!!.player.isPlaying && input.started }
         pose(true)
         main { check(lab!!.state.value.triggers == 0) }
+        pose(false, duration = 140)
+        pose(true, duration = 400)
+        main { check(engine!!.player.isPlaying && lab!!.state.value.triggers == 0) }
         pose(false)
         main {
             check(!engine!!.player.playWhenReady && engine!!.state.value.pausedForMotion)

@@ -1,6 +1,12 @@
 <p align="center">
 
-## Android release — 8 December 2026
+## Android 0.1.3
+
+Use the sleep timer with compatible listening apps, including Buds and Readwings. The library distinguishes similar series names and includes updated playback and timer controls.
+
+[Download the latest release](https://github.com/ka2le/Blund/releases/latest)
+
+### Earlier release — 8 December 2026
 
 Timed sleep expiry rewinds playback by two minutes (bounded at the file start), while natural file/section endings retain their boundary. See [verified 0.1.1 source and APK notes](RELEASE-2026-12-08.md).
   <img src="design/blund-icon.png" alt="Blund's closed-eye icon" width="112" />

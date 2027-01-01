@@ -1,5 +1,17 @@
 package dev.kalle.bedtime
 
+internal fun episodeCount(count: Int) =
+    uiText("$count ${if (count == 1) "episode" else "episodes"}", "$count avsnitt")
+
+internal fun SleepSettings.combinedLimit(completedFiles: Int = 0): String? {
+    val rule = when (mode) {
+        SleepMode.FIRST -> uiText("first", "först")
+        SleepMode.LAST -> uiText("last", "sist")
+        else -> return null
+    }
+    return "${(files - completedFiles).coerceAtLeast(0)} ${uiText("ep", "avsn.")} · $rule"
+}
+
 /** Compact system title. Use the original filename, never already-rewritten player metadata. */
 fun timerTitle(settings: SleepSettings?, listenedMs: Long, completedFiles: Int, filename: String,
     timeAdjustmentMs: Long = 0): String {
@@ -10,8 +22,9 @@ fun timerTitle(settings: SleepSettings?, listenedMs: Long, completedFiles: Int, 
     val count = (settings.files - completedFiles).coerceAtLeast(0)
     val prefix = when (settings.mode) {
         SleepMode.OFF -> null
-        SleepMode.MINUTES, SleepMode.FIRST, SleepMode.LAST -> time
-        SleepMode.FILES -> (if (AppLanguage.swedish) "$count avsnitt" else "$count ${if (count == 1) "episode" else "episodes"}")
+        SleepMode.MINUTES -> time
+        SleepMode.FIRST, SleepMode.LAST -> "$time · ${settings.combinedLimit(completedFiles)}"
+        SleepMode.FILES -> episodeCount(count)
     }
     return listOfNotNull(prefix, name).joinToString(" - ")
 }

@@ -4,6 +4,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CoreTest {
+    @Test fun onlyGuardFileBoundariesWherePlaybackMayHaveToStop() {
+        val clock = SleepClock(SleepSettings(mode = SleepMode.FILES, files = 2, fadeSeconds = 0))
+        assertFalse(clock.shouldPauseAtFileEnd(1000, true))
+        clock.completeFile()
+        assertTrue(clock.shouldPauseAtFileEnd(null, false))
+        clock.addFiles(1)
+        assertFalse(clock.shouldPauseAtFileEnd(1000, false))
+        val section = SleepClock(SleepSettings(mode = SleepMode.OFF, stopAtSectionEnd = true))
+        assertFalse(section.shouldPauseAtFileEnd(null, false))
+        assertTrue(section.shouldPauseAtFileEnd(null, true))
+        val first = SleepClock(SleepSettings(mode = SleepMode.FIRST, minutes = 1, files = 2))
+        assertFalse(first.shouldPauseAtFileEnd(1000, true))
+        assertTrue(first.shouldPauseAtFileEnd(60_000, false))
+        first.completeFile()
+        assertTrue(first.shouldPauseAtFileEnd(1000, false))
+        val last = SleepClock(SleepSettings(mode = SleepMode.LAST, minutes = 1, files = 1))
+        assertFalse(last.shouldPauseAtFileEnd(1000, false))
+        last.advance(59_000)
+        assertTrue(last.shouldPauseAtFileEnd(1000, false))
+    }
+
     @Test fun pickerSetsExactRemainingTimeAndPreservesCombinedLimitsUnlessQuickTimeSelected() {
         val clock = SleepClock(SleepSettings(mode = SleepMode.LAST, minutes = 30, files = 3))
         clock.advance(4 * 60_000L + 123)
@@ -116,6 +137,33 @@ class CoreTest {
         assertTrue(clock.shouldStop())
     }
 
+    @Test fun addingAnEpisodeAfterTheFileLimitExtendsWhicheverComesLast() {
+        val clock = SleepClock(SleepSettings(mode = SleepMode.LAST, minutes = 30, files = 1))
+        clock.advance(10 * 60_000L)
+        repeat(2) { clock.completeFile() }
+        clock.addFiles(1)
+        assertEquals(SleepMode.LAST, clock.settings.mode)
+        assertEquals(20 * 60_000L, clock.remainingTimeMs)
+        clock.advance(20 * 60_000L)
+        assertFalse(clock.shouldStop())
+        clock.completeFile()
+        assertTrue(clock.shouldStop())
+    }
+
+    @Test fun addingAtTheRemainingEpisodeLimitNeverShortensTheSession() {
+        val clock = SleepClock(SleepSettings())
+        clock.advance(1234)
+        repeat(2) { clock.completeFile() }
+        clock.setFilesRemaining(999)
+        clock.addFiles(1)
+        assertEquals(999, clock.settings.files - clock.completedFiles)
+        assertEquals(30 * 60_000L - 1234, clock.remainingTimeMs)
+        repeat(998) { clock.completeFile() }
+        assertFalse(clock.shouldStop())
+        clock.completeFile()
+        assertTrue(clock.shouldStop())
+    }
+
     @Test fun shortcutsKeepCombinedModesAndOtherLimits() {
         for (mode in listOf(SleepMode.FIRST, SleepMode.LAST)) {
             val clock = SleepClock(SleepSettings(mode = mode, minutes = 20, files = 2))
@@ -153,7 +201,23 @@ class CoreTest {
         clock.addMinutes(15)
         assertEquals(2000L, clock.remainingMs(2000L, true))
         assertTrue(clock.shouldStop(sectionEnded = true))
-        assertEquals(8, clock.settings.fadeSeconds)
+        assertEquals(15, clock.settings.fadeSeconds)
+    }
+
+    @Test fun fadeStartsEarlierForExistingAndNewTimersAndRespectsDisabledFade() {
+        assertEquals(15, SleepSettings.savedFadeSeconds(8))
+        assertEquals(20, SleepSettings.savedFadeSeconds(20))
+        val timer = SleepClock(SleepSettings(minutes = 1))
+        timer.advance(45_000)
+        assertEquals(1f, timer.fadeGain(null, false), 0f)
+        timer.advance(7_500)
+        assertEquals(0.5f, timer.fadeGain(null, false), 0f)
+        timer.advance(7_500)
+        assertEquals(0f, timer.fadeGain(null, false), 0f)
+        timer.addMinutes(7)
+        assertEquals(1f, timer.fadeGain(null, false), 0f)
+        val disabled = SleepClock(SleepSettings(mode = SleepMode.FILES, fadeSeconds = SleepSettings.savedFadeSeconds(0)))
+        assertEquals(1f, disabled.fadeGain(1, true), 0f)
     }
 
     @Test fun numbersSortNumericallyInsideNames() {

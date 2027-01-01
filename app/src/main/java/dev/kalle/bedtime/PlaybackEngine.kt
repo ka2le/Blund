@@ -5,6 +5,7 @@ import android.database.ContentObserver
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -27,6 +28,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 
+enum class PlaybackNotice { END_OF_BOOK, TIMER_OFF }
+
 data class PlaybackState(
     val showId: String? = null,
     val index: Int = 0,
@@ -37,7 +40,7 @@ data class PlaybackState(
     val listenedMs: Long = 0,
     val completedFiles: Int = 0,
     val quiet: Boolean = true,
-    val message: String? = null,
+    val notice: PlaybackNotice? = null,
     val trackUri: String? = null,
     val timerSettings: SleepSettings? = null,
     val levelingStrength: Int = 0,
@@ -49,7 +52,18 @@ data class PlaybackState(
     val pausedForMotion: Boolean = false,
     val canReturnToJump: Boolean = false,
     val problem: PlaybackProblem? = null,
+    val volumeKeysExtend: Boolean = false,
+    val sleepGrace: Boolean = false,
+    val timerRevision: Long = 0,
+    val sourceTitle: String? = null,
+    val sourceProblem: String? = null,
+    val bookLimit: Int? = null,
 ) {
+    val message: String? get() = when (notice) {
+        PlaybackNotice.END_OF_BOOK -> uiText("End of book/show", "Slut på boken eller serien")
+        PlaybackNotice.TIMER_OFF -> uiText("Sleep timer off for this session", "Insomningstimern är avstängd för den här lyssningen")
+        null -> null
+    }
     val motionEligible: Boolean get() = trackUri != null && (playRequested || pausedForSleep || pausedForMotion)
 }
 
@@ -68,19 +82,22 @@ class PlaybackEngine(private val context: Context, private val library: Library,
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
         setHandleAudioBecomingNoisy(true)
         setWakeMode(C.WAKE_MODE_LOCAL)
-        // Decide whether to continue BEFORE audio from the next file is rendered.
-        pauseAtEndOfMediaItems = true
     }
     // All app, notification and headset pauses use this same path, even if already paused.
     // Sleep and motion pauses use the underlying player to preserve their distinct resume rules.
-    val player: Player = object : ForwardingPlayer(exoPlayer) {
+    internal var connected: ConnectedPlayer? = null
+        private set
+    val player: Player get() = connected ?: localPlayer
+    private val localPlayer: Player = object : ForwardingPlayer(exoPlayer) {
         override fun pause() {
+            cancelPendingSleep()
             motionPaused = false
             sleepTimerFinished = false
             super.pause()
             publish()
         }
         override fun setPlayWhenReady(playWhenReady: Boolean) {
+            cancelPendingSleep()
             motionPaused = false
             if (playWhenReady) prepareForPlay() else sleepTimerFinished = false
             super.setPlayWhenReady(playWhenReady)
@@ -92,6 +109,7 @@ class PlaybackEngine(private val context: Context, private val library: Library,
             super.play()
         }
         override fun stop() {
+            cancelPendingSleep()
             motionPaused = false
             sleepTimerFinished = false
             super.setPlayWhenReady(false)
@@ -104,14 +122,21 @@ class PlaybackEngine(private val context: Context, private val library: Library,
     val state = _state.asStateFlow()
     private val handler = Handler(Looper.getMainLooper())
     private var show: Show? = null
+    // Replacing a clock (including restoring an identical preset) or adjusting its
+    // limits invalidates a picker selection. Elapsed listening never does.
+    private var timerRevision = 0L
     private var clock: SleepClock? = null
+        set(value) {
+            if (value !== field) timerRevision++
+            field = value
+        }
     private var previousTick = elapsedRealtime()
     private var previouslyPlaying = false
     private var pausedAtMs = elapsedRealtime()
     private var lastSave = 0L
     private var handlingBoundary = false
     private var reconcilingQueue = false
-    private var message: String? = null
+    private var notice: PlaybackNotice? = null
     private var problem: PlaybackProblem? = null
     private val jumpReturn = JumpReturn()
     private var refreshJob: Job? = null
@@ -121,22 +146,29 @@ class PlaybackEngine(private val context: Context, private val library: Library,
     }
     private var timerNeedsRearm = false
     private var sleepTimerFinished = false
+    private data class PendingSleep(val untilMs: Long, val rewindToMs: Long?)
+    private companion object { const val SLEEP_GRACE_MS = 5_000L }
+    private var pendingSleep: PendingSleep? = null
+    private val sleepWakeLock = context.getSystemService(PowerManager::class.java)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Blund:SleepGrace").apply { setReferenceCounted(false) }
     private var motionPaused = false
     private var confirmationMuteUntil = 0L
     private val durationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val trackDurations = TrackDurations(context)
+    private val trackDurations = TrackDurations()
     private var durationJob: Job? = null
-    private var durationRequest: List<Track> = emptyList()
+    private var durationRequest: SleepDuration? = null
     val motionEligible: Boolean get() = show != null && player.mediaItemCount > 0 &&
         player.playerError == null && (player.playWhenReady || sleepTimerFinished || motionPaused)
 
     private val ticker = object : Runnable {
         override fun run() {
             accountTime()
+            finishDueSleep()
             if (player.isPlaying && clock?.shouldStop() == true) stopForSleep()
-            applyVolume()
+            val audio = library.audio(show?.id)
+            applyVolume(audio)
             if (elapsedRealtime() - lastSave >= 3000) saveProgress()
-            publish()
+            publish(audio)
             if (player.playWhenReady && elapsedRealtime() - lastFolderCheck >= 30_000L) refreshCurrentFolder()
             handler.postDelayed(this, 100)
         }
@@ -154,6 +186,7 @@ class PlaybackEngine(private val context: Context, private val library: Library,
                 }
                 if (!playWhenReady && reason in listOf(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS,
                         Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)) {
+                    cancelPendingSleep()
                     sleepTimerFinished = false
                     motionPaused = false
                 }
@@ -166,7 +199,7 @@ class PlaybackEngine(private val context: Context, private val library: Library,
                 accountTime()
                 previouslyPlaying = isPlaying
                 if (!isPlaying) pausedAtMs = elapsedRealtime()
-                else { message = null; problem = null }
+                else { notice = null; problem = null }
                 publish()
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -181,11 +214,36 @@ class PlaybackEngine(private val context: Context, private val library: Library,
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (reconcilingQueue) return
+                cancelPendingSleep()
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    // The renderer is already playing the next file. A seek or a playlist
+                    // edit never consumes a file, and a guarded stop goes through finishFile.
+                    accountTime()
+                    clock?.let { active ->
+                        active.completeFile()
+                        // The timer can be edited just as the renderer crosses the boundary.
+                        if (active.shouldStop()) pauseForSleep(allowGrace = active.settings.fadeSeconds > 0)
+                    }
+                }
                 applyVolume()
                 saveProgress()
                 publish()
             }
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reconcilingQueue || reason != Player.DISCONTINUITY_REASON_SEEK) return
+                cancelPendingSleep()
+                if (notice != PlaybackNotice.END_OF_BOOK) return
+                // Media3 can clamp a seek to the exact duration to the final microsecond,
+                // which rounds down to durationMs - 1 in PositionInfo.
+                val end = player.duration.takeIf { it > 0 } ?: oldPosition.positionMs
+                if (newPosition.mediaItemIndex != oldPosition.mediaItemIndex ||
+                    newPosition.positionMs < minOf(oldPosition.positionMs, end - 1)) {
+                    notice = null
+                    publish()
+                }
+            }
             override fun onPlayerError(error: PlaybackException) {
+                cancelPendingSleep()
                 motionPaused = false
                 sleepTimerFinished = false
                 val selected = show
@@ -194,21 +252,38 @@ class PlaybackEngine(private val context: Context, private val library: Library,
                 problem = selected?.let { PlaybackProblem(it.id, (if (AppLanguage.swedish) "Det går inte att spela upp $file" else "Cannot play $file"),
                     if (error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION) PlaybackRepair.SELECT_FOLDER
                     else PlaybackRepair.RETRY) }
-                message = null
+                notice = null
                 saveProgress()
                 publish()
                 refreshCurrentFolder()
             }
         })
         handler.post(ticker)
-        library.shows.value.find { it.id == library.lastShowId }?.let { playShow(it, autoPlay = false) }
+        val saved = library.lastShowId
+        (ListeningApp.from(saved)?.show ?: library.shows.value.find { it.id == saved })
+            ?.let { playShow(it, autoPlay = false) }
     }
 
     fun playShow(selected: Show, index: Int? = null, startOver: Boolean = false, autoPlay: Boolean = true) {
-        if (selected.tracks.isEmpty()) return
-        val jumpOrigin = if (show?.id == selected.id && index != null && !startOver)
-            player.currentMediaItem?.let { JumpPosition(selected.id, it.mediaId, player.currentPosition.coerceAtLeast(0)) }
-            else null
+        val app = ListeningApp.from(selected.id)
+        if (app == null && selected.tracks.isEmpty()) return
+        if (app != null && connected?.source == app) {
+            if (autoPlay && !player.isPlaying) player.play()
+            else connected?.connect()
+            return
+        }
+        if (show?.id == selected.id && index != null && !startOver) {
+            // A chapter row is a seek within this session, including when its timer is off.
+            if (show != selected) refreshShow(selected, folderScanned = false)
+            val target = index.coerceIn(selected.tracks.indices)
+            rememberJump(target, 0)
+            player.seekTo(target, 0)
+            if (autoPlay) player.play() else player.pause()
+            saveProgress()
+            applyVolume()
+            publish()
+            return
+        }
         if (show == selected && index == null && !startOver && player.mediaItemCount > 0) {
             if (timerNeedsRearm) armTimer()
             if (player.playbackState == Player.STATE_ENDED) player.seekTo(0, 0)
@@ -224,6 +299,7 @@ class PlaybackEngine(private val context: Context, private val library: Library,
         val startIndex = if (startOver) 0 else index ?: savedIndex.coerceAtLeast(0)
         val position = if (startOver || index != null || savedIndex < 0) 0 else saved.positionMs
         // Clear the old queue before installing the new identity (listeners may fire synchronously).
+        detachApp(pause = true)
         show = null
         player.stop()
         player.clearMediaItems()
@@ -232,8 +308,21 @@ class PlaybackEngine(private val context: Context, private val library: Library,
         clock = SleepClock(library.sleep(selected.id)).takeIf { it.settings.enabled }
         timerNeedsRearm = false
         sleepTimerFinished = false
-        message = null
+        notice = null
         problem = null
+        if (app != null) {
+            val remote = ConnectedPlayer(context, app, manual = {
+                cancelPendingSleep()
+                motionPaused = false
+                sleepTimerFinished = false
+            }, changed = ::sourceChanged)
+            connected = remote
+            previousTick = elapsedRealtime()
+            previouslyPlaying = false
+            if (autoPlay) remote.play() else remote.connect()
+            publish()
+            return
+        }
         val items = selected.tracks.map { track ->
             MediaItem.Builder().setMediaId(track.uri).setUri(track.uri)
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title)
@@ -243,14 +332,36 @@ class PlaybackEngine(private val context: Context, private val library: Library,
         applyVolume()
         player.prepare()
         player.playWhenReady = autoPlay
-        jumpOrigin?.let { before ->
-            jumpReturn.record(before, JumpPosition(selected.id, selected.tracks[startIndex.coerceIn(selected.tracks.indices)].uri, position), elapsedRealtime())
-        }
         if (Uri.parse(selected.id).scheme == "content") {
             runCatching { context.contentResolver.registerContentObserver(Uri.parse(selected.id), true, folderObserver) }
             refreshCurrentFolder()
         }
         publish()
+    }
+
+    private fun sourceChanged() {
+        val remote = connected ?: return
+        accountTime()
+        if (remote.playWhenReady) {
+            if (pendingSleep != null) cancelPendingSleep()
+            motionPaused = false
+            sleepTimerFinished = false
+        }
+        if (remote.problem != null) {
+            motionPaused = false
+            sleepTimerFinished = false
+        }
+        applyVolume()
+        publish()
+    }
+
+    private fun detachApp(pause: Boolean) {
+        val remote = connected ?: return
+        clearPendingSleep()
+        if (pause) remote.request(false)
+        connected = null
+        remote.release()
+        previouslyPlaying = false
     }
 
     fun togglePlay() {
@@ -260,6 +371,7 @@ class PlaybackEngine(private val context: Context, private val library: Library,
     }
 
     private fun prepareForPlay() {
+        cancelPendingSleep()
         if (timerNeedsRearm) armTimer()
         if (player.playbackState == Player.STATE_ENDED) player.seekTo(0, 0)
         if (!player.isPlaying && player.playbackState == Player.STATE_READY &&
@@ -282,7 +394,7 @@ class PlaybackEngine(private val context: Context, private val library: Library,
         }
         sleepTimerFinished = false
         motionPaused = true
-        exoPlayer.pause()
+        connected?.request(false) ?: exoPlayer.pause()
         publish()
         return true
     }
@@ -296,8 +408,9 @@ class PlaybackEngine(private val context: Context, private val library: Library,
 
     fun extendOrPlay(): Boolean {
         val selected = show ?: return false
+        finishDueSleep()
         // A motion must not undo an intentional pause or start a restored, paused session.
-        if (!player.playWhenReady) {
+        if (!player.playWhenReady && pendingSleep == null) {
             if (!sleepTimerFinished) return false
             togglePlay()
             return true
@@ -310,13 +423,29 @@ class PlaybackEngine(private val context: Context, private val library: Library,
             clock = SleepClock(defaults.copy(minutes = defaults.minuteStep, files = defaults.fileStep))
             timerNeedsRearm = false
             sleepTimerFinished = false
-            message = null
+            notice = null
             applyVolume()
             publish()
             return true
         }
-        if (mode != SleepMode.FILES) extendTimer(minutes = true)
-        if (mode == SleepMode.FILES || mode == SleepMode.FIRST || mode == SleepMode.LAST) extendTimer(minutes = false)
+        editTimer(resumeOnExtension = true) {
+            if (mode != SleepMode.FILES) it.addMinutes(defaults.minuteStep)
+            if (mode in listOf(SleepMode.FILES, SleepMode.FIRST, SleepMode.LAST)) it.addFiles(defaults.fileStep)
+        }
+        return true
+    }
+
+    /** Both directions use the saved +minutes step, only during a live fade or its silent hold. */
+    fun extendFromVolumeKey(): Boolean {
+        finishDueSleep()
+        if (!volumeKeysExtend()) return false
+        val defaults = library.sleep(show?.id ?: return false)
+        editTimer(resumeOnExtension = true) { active ->
+            active.addMinutes(defaults.minuteStep)
+            // An imminent FIRST episode cap would leave the player fading after adding minutes.
+            if (active.settings.mode == SleepMode.FIRST && active.fadeGain(trackRemaining(), false) < 1f)
+                active.addFiles(defaults.fileStep)
+        }
         return true
     }
 
@@ -331,6 +460,7 @@ class PlaybackEngine(private val context: Context, private val library: Library,
         player.currentPosition > 10_000L || !player.hasPreviousMediaItem()
 
     fun previous() {
+        connected?.let { it.skip(-30_000); return }
         rememberJump(if (previousRestarts()) player.currentMediaItemIndex else player.previousMediaItemIndex, 0)
         if (previousRestarts()) player.seekTo(0)
         else player.seekToPreviousMediaItem()
@@ -343,6 +473,7 @@ class PlaybackEngine(private val context: Context, private val library: Library,
         player.seekTo(target); saveProgress(); publish()
     }
     fun next() {
+        connected?.let { it.skip(30_000); return }
         if (player.hasNextMediaItem()) rememberJump(player.nextMediaItemIndex, 0)
         if (player.hasNextMediaItem()) player.seekToNextMediaItem()
         else player.pause()
@@ -360,7 +491,7 @@ class PlaybackEngine(private val context: Context, private val library: Library,
 
     fun returnToPreviousPosition() {
         val selected = show ?: return
-        val previous = jumpReturn.available(selected.id, selected.tracks.map { it.uri }.toSet(), elapsedRealtime()) ?: return
+        val previous = jumpReturn.available(selected.id, selected.trackUris, elapsedRealtime()) ?: return
         val index = selected.tracks.indexOfFirst { it.uri == previous.uri }
         jumpReturn.clear()
         // Seeking leaves play/pause and every timer counter/reason untouched.
@@ -403,60 +534,66 @@ class PlaybackEngine(private val context: Context, private val library: Library,
     }
 
     private fun resetTimer(afterSleep: Boolean = false) {
+        clearPendingSleep()
         clock = show?.let { SleepClock(library.sleep(it.id)).takeIf { it.settings.enabled } }
         timerNeedsRearm = false
         sleepTimerFinished = afterSleep
-        message = null
+        notice = null
         previousTick = elapsedRealtime()
         applyVolume()
         publish()
     }
 
-    fun cancelTimer() { clock = null; timerNeedsRearm = false; message = uiText("Sleep timer off for this session", "Insomningstimern är avstängd för den här lyssningen"); applyVolume(); publish() }
-    fun extendTimer(minutes: Boolean) {
-        val selected = show ?: return
-        accountTime()
-        val defaults = library.sleep(selected.id)
-        val active = clock ?: SleepClock(defaults.copy(mode = SleepMode.OFF))
-        if (minutes) active.addMinutes(defaults.minuteStep) else active.addFiles(defaults.fileStep)
-        clock = active
+    fun cancelTimer() {
+        clearPendingSleep()
+        clock = null
         timerNeedsRearm = false
-        message = null
+        notice = PlaybackNotice.TIMER_OFF
         applyVolume()
         publish()
+    }
+    fun extendTimer(minutes: Boolean) {
+        if (connected != null && !minutes) return
+        val selected = show ?: return
+        val defaults = library.sleep(selected.id)
+        editTimer(resumeOnExtension = true) {
+            if (minutes) it.addMinutes(defaults.minuteStep) else it.addFiles(defaults.fileStep)
+        }
     }
     fun adjustTimerTime(amountMs: Long) {
-        val active = clock ?: return
-        accountTime()
-        active.adjustTime(amountMs)
-        message = null
-        applyVolume()
-        publish()
+        if (clock != null) editTimer(resumeOnExtension = amountMs > 0) { it.adjustTime(amountMs) }
     }
-    fun setTimerTime(remainingMs: Long, timeOnly: Boolean = false) = editTimer {
+    fun setTimerTime(remainingMs: Long, timeOnly: Boolean = false) = editTimer(fromPicker = true) {
         it.setTimeRemaining(remainingMs, timeOnly)
     }
-    fun setTimerFiles(files: Int) = editTimer { it.setFilesRemaining(files) }
+    fun setTimerFiles(files: Int) = editTimer(fromPicker = true) { it.setFilesRemaining(files) }
     fun restoreTimerPreset() { resetTimer(afterSleep = sleepTimerFinished) }
 
-    private fun editTimer(edit: (SleepClock) -> Unit) {
+    private fun editTimer(resumeOnExtension: Boolean = false, fromPicker: Boolean = false, edit: (SleepClock) -> Unit) {
         val selected = show ?: return
+        finishDueSleep()
         accountTime()
         val active = clock ?: SleepClock(library.sleep(selected.id).copy(mode = SleepMode.OFF))
         edit(active)
+        if (active === clock && !fromPicker) timerRevision++
+        val extended = pendingSleep != null && !active.shouldStop()
+        if (extended) clearPendingSleep()
         clock = active
         timerNeedsRearm = false
-        message = null
+        notice = null
         applyVolume()
+        if (extended && resumeOnExtension) player.play()
         publish()
     }
-    fun refreshShow(updated: Show) {
+    fun refreshShow(updated: Show, folderScanned: Boolean = true) {
         if (show?.id != updated.id) return
-        if (show == updated && problem == null) return
+        val repaired = folderScanned && updated.tracks.isNotEmpty() &&
+            (problem?.fromFolderScan == true || problem?.repair == PlaybackRepair.SELECT_FOLDER)
+        if (show == updated && !repaired) return
         val oldShow = show!!
         val currentUri = player.currentMediaItem?.mediaId
         val currentFile = oldShow.tracks.find { it.uri == currentUri }
-        val surviving = updated.tracks.map { it.uri }.toSet()
+        val surviving = updated.trackUris
         val removedCurrent = currentUri != null && currentUri !in surviving
         val oldIndex = player.currentMediaItemIndex.coerceAtLeast(0)
         val replacementUri = oldShow.tracks.drop(oldIndex + 1).firstOrNull { it.uri in surviving }?.uri
@@ -469,6 +606,7 @@ class PlaybackEngine(private val context: Context, private val library: Library,
         reconcilingQueue = true
         try {
             if (removedCurrent) {
+                cancelPendingSleep()
                 exoPlayer.pause()
                 pausedAtMs = elapsedRealtime()
                 sleepTimerFinished = false
@@ -490,9 +628,10 @@ class PlaybackEngine(private val context: Context, private val library: Library,
             if (removedCurrent) {
                 val replacement = updated.tracks.indexOfFirst { it.uri == replacementUri }
                 if (replacement >= 0) player.seekTo(replacement, 0)
-                problem = PlaybackProblem(updated.id, (if (AppLanguage.swedish) "Filen har tagits bort · ${currentFile?.filename ?: "Aktuell fil"}" else "File removed · ${currentFile?.filename ?: "Current file"}"), PlaybackRepair.REFRESH)
-                message = null
-            } else if (problem?.fromFolderScan == true || problem?.repair == PlaybackRepair.SELECT_FOLDER) problem = null
+                problem = PlaybackProblem(updated.id, (if (AppLanguage.swedish) "Filen har tagits bort · ${currentFile?.filename ?: "Aktuell fil"}" else "File removed · ${currentFile?.filename ?: "Current file"}"),
+                    PlaybackRepair.REFRESH, fromFolderScan = true)
+                notice = null
+            } else if (repaired) problem = null
         } finally {
             handlingBoundary = false
             reconcilingQueue = false
@@ -521,7 +660,9 @@ class PlaybackEngine(private val context: Context, private val library: Library,
     fun refreshAudioSettings() { applyVolume(); publish() }
     fun clearShow(id: String) {
         if (show?.id == id) {
+            clearPendingSleep()
             saveProgress()
+            detachApp(pause = true)
             show = null
             jumpReturn.clear()
             problem = null
@@ -547,21 +688,23 @@ class PlaybackEngine(private val context: Context, private val library: Library,
         return endsSection(tracks, current)
     }
 
+    /** A boundary guarded by pauseAtEndOfMediaItems, or the end of the whole queue. */
     private fun finishFile() {
         if (handlingBoundary) return
         handlingBoundary = true
         try {
             accountTime()
-            clock?.completeFile()
-            val stop = clock?.shouldStop(sectionEnds()) == true
+            val active = clock
+            active?.completeFile()
+            val stop = active?.shouldStop(sectionEnds()) == true
             val hasNext = player.hasNextMediaItem()
             if (hasNext) player.seekToNextMediaItem()
             if (stop) {
-                pauseForSleep()
+                pauseForSleep(allowGrace = hasNext && active.settings.fadeSeconds > 0)
             } else if (!hasNext) {
                 clock = null
                 timerNeedsRearm = true
-                message = uiText("End of book/show", "Slut på boken eller serien")
+                notice = PlaybackNotice.END_OF_BOOK
                 player.pause()
             } else player.play()
             applyVolume()
@@ -572,83 +715,113 @@ class PlaybackEngine(private val context: Context, private val library: Library,
 
     private fun stopForSleep() {
         pauseForSleep(rewind = true)
-        // Keep the prepared queue. The preset is ready immediately, with zero
-        // elapsed time/files; ordinary pause/resume still preserves an unfinished countdown.
         saveProgress()
     }
 
-    private fun pauseForSleep(rewind: Boolean = false) {
+    private fun pauseForSleep(rewind: Boolean = false, allowGrace: Boolean = true) {
         motionPaused = false
         sleepTimerFinished = true
-        exoPlayer.pause()
-        // Only a timed stop rewinds; natural file/section endings retain their boundary.
-        if (rewind) player.seekTo((player.currentPosition - 2 * 60_000L).coerceAtLeast(0))
-        resetTimer(afterSleep = true)
+        // Freeze at the last audible position. Keep the expired clock so +minutes starts at zero.
+        if (allowGrace) {
+            val target = if (rewind && connected == null) (player.currentPosition - 120_000L).coerceAtLeast(0) else null
+            pendingSleep = PendingSleep(elapsedRealtime() + SLEEP_GRACE_MS, target)
+            sleepWakeLock.acquire(SLEEP_GRACE_MS + 1_000L)
+            connected?.outputGain(0f) ?: run { player.volume = 0f }
+        }
+        connected?.request(false) ?: exoPlayer.pause()
+        if (!allowGrace) resetTimer(afterSleep = true) else publish()
     }
 
-    private fun applyVolume() {
-        val audio = library.audio(show?.id)
+    private fun clearPendingSleep() {
+        pendingSleep = null
+        if (sleepWakeLock.isHeld) sleepWakeLock.release()
+    }
+
+    private fun cancelPendingSleep() {
+        if (pendingSleep != null) resetTimer(afterSleep = sleepTimerFinished)
+    }
+
+    private fun finishDueSleep() {
+        val pending = pendingSleep ?: return
+        if (elapsedRealtime() < pending.untilMs) return
+        clearPendingSleep()
+        pending.rewindToMs?.let { player.seekTo(it) }
+        resetTimer(afterSleep = true)
+        saveProgress()
+    }
+
+    private fun trackRemaining(): Long? = if (player.duration > 0 && player.playbackState != Player.STATE_ENDED)
+        (player.duration - player.currentPosition).coerceAtLeast(0) else null
+
+    private fun fadeGain() = clock?.fadeGain(trackRemaining(), sectionEnds()) ?: 1f
+
+    private fun volumeKeysExtend() = pendingSleep != null || (player.isPlaying && fadeGain() < 1f)
+
+    private fun applyVolume(audio: AudioSettings = library.audio(show?.id)) {
+        connected?.let { app ->
+            // The source owns its output level. Restore it on pause, even during the grace period.
+            app.outputGain(when {
+                !player.playWhenReady -> 1f
+                elapsedRealtime() < confirmationMuteUntil -> 0f
+                else -> fadeGain()
+            })
+            return
+        }
+        // Let Media3 keep the audio output running across ordinary chapter changes.
+        // Only hold the renderer before the next file when the timer could stop here.
+        val hold = clock?.shouldPauseAtFileEnd(trackRemaining(), sectionEnds()) == true
+        if (exoPlayer.pauseAtEndOfMediaItems != hold) exoPlayer.pauseAtEndOfMediaItems = hold
         val base = QuietVolume.gain(audio.quietEnabled, audio.quietOutputPercent)
         levelingAudio.setStrength(audio.levelingStrength)
-        // An ended queue has no upcoming audio boundary. Its old zero remaining duration must
-        // not fade a newly reset file/section timer back to silence while waiting for Play.
-        val remaining = if (player.duration > 0 && player.playbackState != Player.STATE_ENDED)
-            (player.duration - player.currentPosition).coerceAtLeast(0) else null
-        val sleep = clock
-        val fade = sleep?.remainingMs(remaining, sectionEnds())?.let { until ->
-            if (sleep.settings.fadeSeconds == 0) 1f
-            else (until.toFloat() / (sleep.settings.fadeSeconds * 1000)).coerceIn(0f, 1f)
-        } ?: 1f
         quietAudio.setGain(base)
         // Keep the sleep fade at the output, so it also affects already-buffered quiet samples.
-        player.volume = if (elapsedRealtime() < confirmationMuteUntil) 0f else fade
+        player.volume = if (pendingSleep != null || elapsedRealtime() < confirmationMuteUntil) 0f else fadeGain()
     }
 
     private fun saveProgress() {
+        if (connected != null) return
         val selected = show ?: return
         val track = player.currentMediaItem ?: return
         library.saveProgress(selected.id, Progress(track.mediaId, player.currentPosition.coerceAtLeast(0)))
         lastSave = elapsedRealtime()
     }
 
-    private fun publish() {
+    private fun publish(audio: AudioSettings = library.audio(show?.id)) {
         val selected = show
         val sleep = clock
         val index = player.currentMediaItemIndex.coerceAtLeast(0)
-        player.currentMediaItem?.let { trackDurations.remember(it.mediaId, player.duration) }
-        val upcoming = if (selected != null && sleep != null) {
-            val needsFiles = sleep.settings.mode in listOf(SleepMode.FILES, SleepMode.FIRST, SleepMode.LAST)
-            val fileEnd = if (needsFiles) index + (sleep.settings.files - sleep.completedFiles).coerceAtLeast(1) - 1 else index
-            val sectionEnd = if (sleep.settings.stopAtSectionEnd) (index..selected.tracks.lastIndex)
-                .firstOrNull { endsSection(selected.tracks, it) } ?: index else index
-            if (needsFiles || sleep.settings.stopAtSectionEnd) selected.tracks.drop(index)
-                .take((maxOf(fileEnd, sectionEnd) - index + 1).coerceAtLeast(0)) else emptyList()
-        } else emptyList()
-        if (upcoming != durationRequest) {
+        val uri = player.currentMediaItem?.mediaId
+        val duration = player.duration
+        val position = player.currentPosition
+        if (uri != null && connected == null) trackDurations.remember(uri, duration)
+        val request = SleepDuration.forTimer(durationRequest, selected?.tracks.orEmpty(), index, sleep, trackDurations)
+        if (request !== durationRequest) {
             durationJob?.cancel()
-            durationRequest = upcoming
+            durationRequest = request
             // Dispatch avoids recursively publishing before the coroutine's job is assigned.
-            durationJob = durationScope.launch(Dispatchers.Main) {
-                upcoming.forEach { trackDurations.read(it) }
+            durationJob = if (request == null || request.upcoming.isEmpty()) null else durationScope.launch(Dispatchers.Main) {
+                request.upcoming.forEach { trackDurations.read(context, it) }
                 publish()
             }
         }
-        val sleepRemaining = if (selected != null && sleep != null) sleepDurationMs(sleep.settings,
-            sleep.listenedMs, sleep.completedFiles, sleep.timeAdjustmentMs,
-            selected.tracks.map { trackDurations.get(it.uri) }, selected.tracks, index, player.currentPosition) else null
-        _state.value = PlaybackState(show?.id, player.currentMediaItemIndex.coerceAtLeast(0),
-            player.currentPosition.coerceAtLeast(0), player.duration.coerceAtLeast(0), player.isPlaying,
-            clock != null, clock?.listenedMs ?: 0, clock?.completedFiles ?: 0, library.audio(show?.id).quietEnabled, message,
-            player.currentMediaItem?.mediaId, clock?.settings, library.audio(show?.id).levelingStrength, previousRestarts(),
-            clock?.timeAdjustmentMs ?: 0, player.playWhenReady, sleepTimerFinished, sleepRemaining, motionPaused,
-            jumpReturn.available(show?.id, show?.tracks?.map { it.uri }?.toSet().orEmpty(), elapsedRealtime()) != null, problem)
+        val sleepRemaining = sleep?.let { request?.remainingMs(it, position) }
+        _state.value = PlaybackState(selected?.id, index, position.coerceAtLeast(0), duration.coerceAtLeast(0), player.isPlaying,
+            sleep != null, sleep?.listenedMs ?: 0, sleep?.completedFiles ?: 0, audio.quietEnabled, notice,
+            uri, sleep?.settings, audio.levelingStrength, previousRestarts(),
+            sleep?.timeAdjustmentMs ?: 0, player.playWhenReady, sleepTimerFinished, sleepRemaining, motionPaused,
+            jumpReturn.available(selected?.id, selected?.trackUris.orEmpty(), elapsedRealtime()) != null, problem,
+            volumeKeysExtend(), pendingSleep != null, timerRevision, connected?.title, connected?.problem,
+            bookLimit = if (connected == null && problem == null && sleep != null)
+                request?.bookLimit(sleep, sleepRemaining, uri) else null)
     }
 
     fun release() {
+        clearPendingSleep()
         context.contentResolver.unregisterContentObserver(folderObserver)
         durationScope.cancel()
         handler.removeCallbacks(ticker)
         saveProgress()
-        player.release()
+        detachApp(pause = false)
+        localPlayer.release()
     }
 }

@@ -5,6 +5,19 @@ import org.junit.Test
 
 class PlaybackRecoveryTest {
     private val a = JumpPosition("book", "a", 40_000)
+    @Test fun editedShowReplacesJumpMembershipWithoutRebuildingItOnEachTick() {
+        val show = Show("book", "Book", listOf(Track("a", "a.mp3", emptyList()), Track("b", "b.mp3", emptyList())))
+        val history = JumpReturn()
+        history.record(a, a.copy(uri = "b"), 0)
+        val uris = show.trackUris
+        repeat(50) {
+            assertSame(uris, show.trackUris)
+            assertEquals(a, history.available(show.id, show.trackUris, it * 100L))
+        }
+        val refreshed = show.copy(tracks = show.tracks.drop(1))
+        assertNull(history.available(refreshed.id, refreshed.trackUris, 5_000))
+        assertNull(history.available(show.id, show.trackUris, 5_001))
+    }
     @Test fun onlyLargeJumpsOfferReturnAndExpireAfterSixSeconds() {
         val history = JumpReturn()
         history.record(a, a.copy(positionMs = 69_999), 100)
